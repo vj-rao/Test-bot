@@ -105,12 +105,12 @@ def display_name(player):
 def parse_bingo_numbers(text, expected_count):
     tokens = re.findall(r"-?\d+", text)
     if len(tokens) != expected_count:
-        return False, f"Нужно указать ровно {expected_count} чисел от 1 до 100."
+        return False, f"Нужно указать ровно {expected_count} чисел от 1 до 99."
     nums = []
     for token in tokens:
         val = int(token)
-        if not 1 <= val <= 100:
-            return False, f"Число {val} вне диапазона от 1 до 100."
+        if not 1 <= val <= 99:
+            return False, f"Число {val} вне диапазона от 1 до 99."
         if val in nums:
             return False, f"Числа не должны повторяться (повтор: {val})."
         nums.append(val)
@@ -174,7 +174,7 @@ def bingo_text(conn, game):
     lines = loads_list(game["drawn_lines_json"])
     drawn = set(loads_list(game["drawn_numbers_json"]))
     if game["status"] == "registration":
-        text = f"🎱 <b>Бинго — игра #{game['id']}</b>\nУчастников: <b>{len(players)}</b>\nЗапись: ответьте на это сообщение, указав 5 чисел от 1 до 100 (например: <code>21 7 55 77 88</code>).\nСменить числа до старта: <code>/re 10 20 30 40 50</code>.\n"
+        text = f"🎱 <b>Бинго — игра #{game['id']}</b>\nУчастников: <b>{len(players)}</b>\nЗапись: ответьте на это сообщение, указав 5 чисел от 1 до 99 (например: <code>21 7 55 77 88</code>).\nСменить числа до старта: <code>/re 10 20 30 40 50</code>.\n"
         content = get_chat_content(conn, game["chat_id"])
         if content and content["rules"]:
             text += "\n📜 <b>Правила:</b>\n" + escape(content["rules"]) + "\n"
@@ -185,12 +185,11 @@ def bingo_text(conn, game):
         else:
             text += "\nПока никого нет."
         return text
-    text = f"🎱 <b>Бинго #{game['id']} — идёт игра</b>\nВыпало чисел: <b>{len(drawn)} из 100</b> | Раундов: <b>{len(lines)}</b>\nПроверка: <code>/check</code> | Победа: напишите <code>bingo</code> или <code>bingo 22 33 44 55 66</code>.\n"
+    text = f"🎱 <b>Бинго #{game['id']} — идёт игра</b>\nВыпало уникальных чисел: <b>{len(drawn)} из 99</b> | Раундов: <b>{len(lines)}</b>\nПроверка: <code>/check</code> | Для заявления о победе напишите <code>bingo</code>.\n"
     for p in players:
         nums = loads_list(p["numbers_json"])
-        matched = sum(n in drawn for n in nums)
-        req = p["required_count"] or len(nums) or 5
-        text += f"\n• {display_name(p)} — совпало <b>{matched}/{req}</b>"
+        shown = " ".join(f"<b>[{n}]</b>" if n in drawn else str(n) for n in nums)
+        text += f"\n• {display_name(p)} — {shown}"
     return text
 
 
@@ -333,7 +332,7 @@ async def cmd_check(message):
         if not player: await message.reply("Вы не участвуете в текущем Бинго."); return
         nums=loads_list(player["numbers_json"]); drawn=set(loads_list(game["drawn_numbers_json"])); req=player["required_count"] or len(nums) or 5
         parts=[f"<b>[{n}]</b>" if n in drawn else str(n) for n in nums]; matched=sum(n in drawn for n in nums)
-    await message.reply(f"🔍 <b>Ваши числа в Бинго #{game['id']}</b> (нужно {req}):\n"+" ".join(parts)+f"\nВыпало: <b>{matched}/{req}</b>")
+    await message.reply(f"🔍 <b>Ваши числа в Бинго #{game['id']}</b> (нужно {req}):\n"+" ".join(parts)+f"\nСовпадений: <b>{matched}/{req}</b>")
 
 
 async def cmd_re(message):
@@ -419,7 +418,7 @@ async def group_text_handler(message,bot):
                         game=active_game(conn,chat_id,"bingo")
                         if not game: await message.answer("Активного Бинго не найдено."); return
                         ok,res=parse_bingo_numbers(message.text,6)
-                        if not ok: await message.answer(f"❌ {res} Введите ровно 6 чисел от 1 до 100."); return
+                        if not ok: await message.answer(f"❌ {res} Введите ровно 6 чисел от 1 до 99."); return
                         conn.execute("UPDATE game_players SET required_count=6,numbers_json=? WHERE game_id=? AND user_id=?",(dumps_list(res),game["id"],target_uid))
                         conn.execute("DELETE FROM admin_pending WHERE chat_id=? AND admin_id=?",(chat_id,message.from_user.id)); await message.answer(f"✅ Игроку выдано 6 чисел: <b>{' '.join(map(str,res))}</b>."); return
         else:
@@ -440,7 +439,7 @@ async def group_text_handler(message,bot):
                         game=active_game(conn,message.chat.id,"bingo")
                         if game:
                             ok,res=parse_bingo_numbers(message.text,6)
-                            if not ok: await message.reply(f"❌ {res} Введите ровно 6 чисел от 1 до 100."); return
+                            if not ok: await message.reply(f"❌ {res} Введите ровно 6 чисел от 1 до 99."); return
                             conn.execute("UPDATE game_players SET required_count=6,numbers_json=? WHERE game_id=? AND user_id=?",(dumps_list(res),game["id"],target_uid)); await message.reply(f"✅ Игроку выдано 6 чисел: <b>{' '.join(map(str,res))}</b>.")
                         conn.execute("DELETE FROM admin_pending WHERE chat_id=? AND admin_id=?",(message.chat.id,message.from_user.id)); return
     if message.chat.type=="private": return
@@ -507,12 +506,12 @@ async def callback_router(callback,bot):
         with db_connect() as conn: players=get_players(conn,game_id)
         if not players: await callback.message.answer("В Бинго пока нет зарегистрированных игроков."); await callback.answer(); return
         buttons=[[InlineKeyboardButton(text=f"🔢 {p['full_name']}",callback_data=f"b6set:{game_id}:{p['user_id']}")] for p in players]
-        await callback.message.answer("Выберите игрока, которому нужно выдать 6 чисел (от 1 до 100):",reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons)); await callback.answer(); return
+        await callback.message.answer("Выберите игрока, которому нужно выдать 6 чисел (от 1 до 99):",reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons)); await callback.answer(); return
     if action=="b6set":
         try: uid=int(rest[0])
         except Exception: await callback.answer("Некорректный выбор.",show_alert=True); return
         with db_connect() as conn: conn.execute("INSERT OR REPLACE INTO admin_pending(chat_id,admin_id,field,target_user_id) VALUES(?,?,?,?)",(chat_id,callback.from_user.id,"bingo_set_6",uid))
-        await callback.message.answer("Отправьте одним сообщением 6 чисел от 1 до 100 через пробел (например: <code>5 18 34 59 77 92</code>)."); await callback.answer(); return
+        await callback.message.answer("Отправьте одним сообщением 6 чисел от 1 до 99 через пробел (например: <code>5 18 34 59 77 92</code>)."); await callback.answer(); return
     if action=="rjokes":
         with db_connect() as conn: conn.execute("INSERT OR REPLACE INTO admin_pending(chat_id,admin_id,field,target_user_id) VALUES(?,?,?,NULL)",(chat_id,callback.from_user.id,"jokes"))
         await callback.message.answer("Отправьте список шуток для этой игры — <b>каждая шутка с новой строки</b>.\nКоличество шуток может быть любым. В игре они будут выбираться случайно и не повторяться."); await callback.answer(); return
@@ -573,9 +572,15 @@ async def callback_router(callback,bot):
     if action=="bd":
         if game["status"]!="playing": await callback.answer("Бинго сейчас не идёт.",show_alert=True); return
         with db_connect() as conn:
-            current=conn.execute("SELECT * FROM games WHERE id=?",(game_id,)).fetchone(); drawn=set(loads_list(current["drawn_numbers_json"])); pool=[n for n in range(1,101) if n not in drawn]
-            if len(pool)<5: await callback.answer("В пуле осталось меньше 5 чисел.",show_alert=True); return
-            line=sorted(random.sample(pool,5)); lines=loads_list(current["drawn_lines_json"]); lines.append(line); drawn.update(line)
+            current=conn.execute("SELECT * FROM games WHERE id=?",(game_id,)).fetchone()
+            drawn=set(loads_list(current["drawn_numbers_json"]))
+            # Сначала выдаём ещё не выпадавшие числа. После исчерпания пула
+            # начинаем новый цикл по диапазону 1..99, не останавливая игру.
+            pool=[n for n in range(1,100) if n not in drawn]
+            if len(pool)<5:
+                pool=list(range(1,100))
+            line=sorted(random.sample(pool,5))
+            lines=loads_list(current["drawn_lines_json"]); lines.append(line); drawn.update(line)
             conn.execute("UPDATE games SET drawn_lines_json=?,drawn_numbers_json=? WHERE id=?",(dumps_list(lines),dumps_list(sorted(drawn)),game_id))
             updated=conn.execute("SELECT * FROM games WHERE id=?",(game_id,)).fetchone(); await update_pinned_bingo_board(bot,conn,updated,lines)
         await callback.answer("Линия вытянута!"); await callback.message.answer(f"🎱 <b>Раунд #{len(lines)} — новая линия:</b>\n"+" · ".join(f"<b>{n}</b>" for n in line)); await refresh_game_message(bot,callback.message,game_id); return
