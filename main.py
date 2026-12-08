@@ -601,7 +601,12 @@ async def callback_router(callback: CallbackQuery, bot: Bot):
                 players=conn.execute("SELECT * FROM bingo_players WHERE game_id=?",(game_id,)).fetchall()
                 if not players: await callback.answer("Нет участников.",show_alert=True); return
                 conn.execute("UPDATE bingo_games SET status='playing' WHERE id=?",(game_id,))
-            await callback.message.edit_text(f"🎱 Бинго #{game_id} началось!\nУчастников: {len(players)}",reply_markup=bingo_keyboard(game_id,"playing"))
+            public_text = get_public_blurb(bg["chat_id"], "bingo")
+            await callback.message.edit_text(
+                f"🎱 Бинго #{game_id} началось!\nУчастников: {len(players)}"
+                + (f"\n\n{public_text}" if public_text else ""),
+                reply_markup=bingo_keyboard(game_id,"playing"),
+            )
             await callback.answer("Игра началась."); return
         if action=="bgn":
             with db_connect() as conn:
