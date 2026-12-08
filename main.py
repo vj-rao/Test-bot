@@ -623,6 +623,9 @@ async def callback_router(callback: CallbackQuery, bot: Bot):
                 players=conn.execute("SELECT * FROM bingo_players WHERE game_id=?",(game_id,)).fetchall()
             round_text = get_custom_text(bg["chat_id"], "bingo", "round_text")
             await callback.message.answer(f"🎲 Выпало число: <b>{number}</b> ({order}/100)" + (f"\n{escape(round_text)}" if round_text else ""))
+            joke = take_game_joke(bg["chat_id"], game_id, "bingo")
+            if joke:
+                await callback.message.answer(f"💬 {escape(joke)}")
             await callback.answer("Число выпущено."); return
         if action=="bgc":
             with db_connect() as conn: conn.execute("UPDATE bingo_games SET status='cancelled' WHERE id=?",(game_id,))
