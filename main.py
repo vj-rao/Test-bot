@@ -145,13 +145,13 @@ def game_keyboard(game_id, status):
                 InlineKeyboardButton(text="▶️ Начать игру", callback_data=f"rb:{game_id}"),
             ],
             [InlineKeyboardButton(text="❌ Отказаться от игры", callback_data=f"ru:{game_id}")],
-            [InlineKeyboardButton(text="❌ Отменить игру", callback_data=f"rc:{game_id}")],
+            [InlineKeyboardButton(text="❌ Cancel game", callback_data=f"rc:{game_id}")],
         ])
     if status == "playing":
         return InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="🎯 Провести раунд", callback_data=f"rr:{game_id}")],
             [InlineKeyboardButton(text="🔀 Перемешать выживших", callback_data=f"rm:{game_id}")],
-            [InlineKeyboardButton(text="❌ Отменить игру", callback_data=f"rc:{game_id}")],
+            [InlineKeyboardButton(text="❌ Cancel game", callback_data=f"rc:{game_id}")],
         ])
     return None
 
