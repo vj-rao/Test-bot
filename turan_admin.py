@@ -263,6 +263,8 @@ async def panel_text_input(message: Message, bot):
                 c.execute("""INSERT INTO turan_game_settings(chat_id,game_type,eliminate_count) VALUES(?,?,?)
                 ON CONFLICT(chat_id,game_type) DO UPDATE SET eliminate_count=excluded.eliminate_count""",
                           (chat_id, game_type, count))
+                c.execute("UPDATE games SET eliminate_count=? WHERE chat_id=? AND status='registration'",
+                          (count, chat_id))
         else:
             if len(value) > 3500:
                 await message.answer("Текст слишком длинный. Максимум 3500 символов.")
