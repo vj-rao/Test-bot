@@ -96,7 +96,8 @@ def home_kb(chat_id):
 
 def settings_kb(game_type):
     rows = [[InlineKeyboardButton(text=label, callback_data=f"ta:edit:{game_type}:{key}")]
-            for key, label in SETTING_LABELS.items()]
+            for key, label in SETTING_LABELS.items()
+            if key != "eliminate_count" or game_type == "roulette"]
     rows.append([InlineKeyboardButton(text="⬅️ К выбору игры", callback_data="ta:home")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
@@ -115,7 +116,8 @@ def render_settings(chat_id, game_type):
             f"😂 Игровых реплик: {len(jokes)}\n"
             f"👋 Приветствие: {'задано' if welcome else 'по умолчанию'}\n"
             f"🎲 Текст раунда: {'задан' if round_text else 'по умолчанию'}\n"
-            f"🏆 Поздравление: {'задано' if winner_text else 'по умолчанию'}\n\n"
+            f"🏆 Поздравление: {'задано' if winner_text else 'по умолчанию'}\n"
+            f"☠️ Выбывающих за раунд: {row['eliminate_count'] if row and game_type == 'roulette' else '—'}\n\n"
             "Выбери параметр для редактирования.")
 
 
@@ -311,3 +313,12 @@ def take_game_joke(chat_id, game_id, game_type):
         c.execute("INSERT OR IGNORE INTO turan_game_joke_usage(game_id,joke_id) VALUES(?,?)",
                   (game_id, chosen["id"]))
         return chosen["joke_text"]
+
+
+def get_eliminate_count(chat_id):
+    row, _ = get_settings(chat_id, "roulette")
+    try:
+        value = int(row["eliminate_count"]) if row else 1
+    except (TypeError, ValueError):
+        value = 1
+    return value if value in (1, 2, 3, 5, 10) else 1
