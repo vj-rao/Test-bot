@@ -781,9 +781,9 @@ async def main():
     dp.message.register(cmd_jokes, Command("jokes"))
     dp.message.register(cmd_jokedelete, Command("jokedelete"))
     dp.message.register(cmd_bingo_claim, F.text.regexp(r"(?i)^bingo(?:\\s+.*)?$"))
-    dp.message.register(any_message_handler, F.text)
+    dp.message.register(any_message_handler,F.text,~F.text.regexp(r"^/emoji(?:@\w+)?(?:\s|$)"))
     dp.callback_query.register(callback_router, F.data.startswith(("rj:", "ru:", "rs:", "re:", "rm:", "rb:", "rr:", "rc:", "bgj:", "bgs:", "bgn:", "bgc:")))
-
+    
     await bot.set_my_commands([
         BotCommand(command="roulette", description="Создать рулетку (администратор)"),
         BotCommand(command="bingo", description="Создать Бинго (администратор)"),
