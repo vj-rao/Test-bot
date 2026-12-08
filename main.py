@@ -87,6 +87,9 @@ def init_db():
             CREATE TABLE IF NOT EXISTS joke_usage (
                 game_id INTEGER NOT NULL, joke_id INTEGER NOT NULL, PRIMARY KEY(game_id,joke_id)
             );
+            CREATE TABLE IF NOT EXISTS game_winner_preset (
+                game_id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS bingo_games (
                 id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id INTEGER NOT NULL, status TEXT NOT NULL,
                 registration_message_id INTEGER, created_at TEXT NOT NULL
@@ -235,6 +238,7 @@ async def finish_game(bot: Bot, chat_id: int, game_id: int, winner):
                  0 if player["alive"] else 1),
             )
         conn.execute("UPDATE games SET status='finished', finished_at=? WHERE id=?", (now_iso(), game_id))
+        conn.execute("DELETE FROM game_winner_preset WHERE game_id=?", (game_id,))
     winner_text = get_custom_text(chat_id, "roulette", "winner_text")
     suffix = f"\n{escape(winner_text)}" if winner_text else ""
     await bot.send_message(chat_id, f"🏆 <b>Игра #{game_id} завершена!</b>\nПобедитель: {display_name(winner)}{suffix}")
@@ -300,6 +304,7 @@ async def cmd_cancel(message: Message, bot: Bot):
             return
         conn.execute("UPDATE games SET status='cancelled', finished_at=? WHERE id=?",
                      (now_iso(), game["id"]))
+        conn.execute("DELETE FROM game_winner_preset WHERE game_id=?", (game["id"],))
     await message.answer(f"Игра #{game['id']} отменена.")
 
 
@@ -664,6 +669,9 @@ async def callback_router(callback: CallbackQuery, bot: Bot):
             cur = conn.execute("DELETE FROM game_players WHERE game_id=? AND user_id=?",
                                (game_id, callback.from_user.id))
             removed = cur.rowcount > 0
+            if removed:
+                conn.execute("DELETE FROM game_winner_preset WHERE game_id=? AND user_id=?",
+                             (game_id, callback.from_user.id))
         await callback.answer("Вы отказались от участия." if removed else "Вы не зарегистрированы.")
         await refresh_game_message(bot, callback.message, game_id)
         return
@@ -738,8 +746,19 @@ async def callback_router(callback: CallbackQuery, bot: Bot):
                 await callback.answer("Нет участников.", show_alert=True)
             return
 
-        eliminate = min(current["eliminate_count"], len(alive) - 1)
-        losers = random.sample(alive, eliminate)
+        with db_connect() as conn:
+            preset = conn.execute("SELECT user_id FROM game_winner_preset WHERE game_id=?",
+                                  (game_id,)).fetchone()
+        protected_user_id = preset["user_id"] if preset else None
+        protected_player = next((p for p in alive if p["user_id"] == protected_user_id), None)
+        # A preset winner is protected from elimination; if they left the game, discard the preset.
+        if protected_user_id is not None and protected_player is None:
+            with db_connect() as conn:
+                conn.execute("DELETE FROM game_winner_preset WHERE game_id=?", (game_id,))
+            protected_user_id = None
+        elimination_pool = [p for p in alive if p["user_id"] != protected_user_id]
+        eliminate = min(current["eliminate_count"], len(alive) - 1, len(elimination_pool))
+        losers = random.sample(elimination_pool, eliminate)
         await callback.answer("Запускаю колесо!")
         remaining_for_wheel = list(alive)
         for loser in losers:
@@ -785,6 +804,7 @@ async def callback_router(callback: CallbackQuery, bot: Bot):
             conn.execute("UPDATE games SET status='cancelled', finished_at=? "
                          "WHERE id=? AND status IN ('registration','playing')",
                          (now_iso(), game_id))
+            conn.execute("DELETE FROM game_winner_preset WHERE game_id=?", (game_id,))
         await callback.answer("Игра отменена.")
         try:
             await callback.message.edit_text(f"❌ Игра #{game_id} отменена администратором.")

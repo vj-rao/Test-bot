@@ -60,6 +60,9 @@ def init_admin_db():
             game_id INTEGER NOT NULL, joke_id INTEGER NOT NULL,
             PRIMARY KEY(game_id, joke_id)
         );
+        CREATE TABLE IF NOT EXISTS game_winner_preset (
+            game_id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL
+        );
         """)
         columns = {row["name"] for row in c.execute("PRAGMA table_info(turan_game_settings)")}
         if "eliminate_count" not in columns:
@@ -98,6 +101,9 @@ def settings_kb(game_type):
     rows = [[InlineKeyboardButton(text=label, callback_data=f"ta:edit:{game_type}:{key}")]
             for key, label in SETTING_LABELS.items()
             if key != "eliminate_count" or game_type == "roulette"]
+    if game_type == "roulette":
+        rows.append([InlineKeyboardButton(text="🏆 Предустановить победителя", callback_data="ta:winner_list")])
+        rows.append([InlineKeyboardButton(text="♻️ Снять предустановку", callback_data="ta:winner_clear")])
     rows.append([InlineKeyboardButton(text="⬅️ К выбору игры", callback_data="ta:home")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
@@ -109,6 +115,20 @@ def render_settings(chat_id, game_type):
     welcome = row["welcome"] if row else ""
     round_text = row["round_text"] if row else ""
     winner_text = row["winner_text"] if row else ""
+    preset_label = "—"
+    if game_type == "roulette":
+        with db() as c:
+            active = c.execute(
+                "SELECT id FROM games WHERE chat_id=? AND status='registration' ORDER BY id DESC LIMIT 1",
+                (chat_id,)
+            ).fetchone()
+            preset = c.execute(
+                "SELECT gp.full_name FROM game_winner_preset p "
+                "JOIN game_players gp ON gp.game_id=p.game_id AND gp.user_id=p.user_id "
+                "WHERE p.game_id=?",
+                (active["id"],)
+            ).fetchone() if active else None
+        preset_label = preset["full_name"] if preset else "не задана"
     label = GAME_LABELS[game_type]
     return (f"⚙️ <b>Настройки: {label}</b>\n\n"
             f"📜 Правила: {'заданы' if rules else 'не заданы'}\n"
@@ -117,6 +137,7 @@ def render_settings(chat_id, game_type):
             f"👋 Приветствие: {'задано' if welcome else 'по умолчанию'}\n"
             f"🎲 Текст раунда: {'задан' if round_text else 'по умолчанию'}\n"
             f"🏆 Поздравление: {'задано' if winner_text else 'по умолчанию'}\n"
+            f"🏆 Предустановка победителя: {escape(preset_label) if game_type == 'roulette' else '—'}\n"
             f"☠️ Выбывающих за раунд: {row['eliminate_count'] if row and game_type == 'roulette' else '—'}\n\n"
             "Выбери параметр для редактирования.")
 
@@ -189,6 +210,71 @@ async def panel_callback(cb: CallbackQuery, bot):
         set_session(cb.from_user.id, session["chat_id"], game_type)
         await cb.message.edit_text(render_settings(session["chat_id"], game_type), reply_markup=settings_kb(game_type))
         await cb.answer()
+        return
+    if action == "winner_list":
+        with db() as c:
+            game = c.execute(
+                "SELECT id FROM games WHERE chat_id=? AND status='registration' ORDER BY id DESC LIMIT 1",
+                (session["chat_id"],)
+            ).fetchone()
+            if not game:
+                await cb.answer("Сначала создайте рулетку и зарегистрируйте участников.", show_alert=True)
+                return
+            players = c.execute(
+                "SELECT user_id,full_name,username FROM game_players WHERE game_id=? AND alive=1 ORDER BY joined_at",
+                (game["id"],)
+            ).fetchall()
+            preset = c.execute("SELECT user_id FROM game_winner_preset WHERE game_id=?", (game["id"],)).fetchone()
+        if len(players) < 2:
+            await cb.answer("Нужно минимум два зарегистрированных участника.", show_alert=True)
+            return
+        rows = []
+        for player in players:
+            label = player["full_name"] + (f" (@{player['username']})" if player["username"] else "")
+            if preset and preset["user_id"] == player["user_id"]:
+                label = "✅ " + label
+            rows.append([InlineKeyboardButton(text=label[:64], callback_data=f"ta:winner_set:{game['id']}:{player['user_id']}")])
+        rows.append([InlineKeyboardButton(text="⬅️ Назад", callback_data="ta:game:roulette")])
+        await cb.message.edit_text(
+            f"🏆 <b>Предустановка победителя рулетки #{game['id']}</b>\n"
+            "Выберите участника. Он останется в игре до финала и станет победителем.",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=rows)
+        )
+        await cb.answer()
+        return
+    if action == "winner_set":
+        game_id, user_id = int(parts[2]), int(parts[3])
+        with db() as c:
+            game = c.execute("SELECT id FROM games WHERE id=? AND chat_id=? AND status='registration'",
+                             (game_id, session["chat_id"])).fetchone()
+            player = c.execute("SELECT user_id FROM game_players WHERE game_id=? AND user_id=? AND alive=1",
+                               (game_id, user_id)).fetchone()
+            if not game or not player:
+                await cb.answer("Игра или участник уже недоступны.", show_alert=True)
+                return
+            c.execute("INSERT INTO game_winner_preset(game_id,user_id) VALUES(?,?) "
+                      "ON CONFLICT(game_id) DO UPDATE SET user_id=excluded.user_id", (game_id, user_id))
+            selected = c.execute("SELECT full_name FROM game_players WHERE game_id=? AND user_id=?",
+                                 (game_id, user_id)).fetchone()
+        await cb.message.edit_text(
+            f"✅ Предустановка победителя сохранена: <b>{escape(selected['full_name'])}</b>\\n"
+            "Он не будет выбывать и останется победителем. Настройка видна только администраторам.",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="♻️ Снять предустановку", callback_data="ta:winner_clear")],
+                [InlineKeyboardButton(text="⬅️ К настройкам рулетки", callback_data="ta:game:roulette")]
+            ])
+        )
+        await cb.answer("Победитель задан.")
+        return
+    if action == "winner_clear":
+        with db() as c:
+            game = c.execute("SELECT id FROM games WHERE chat_id=? AND status='registration' ORDER BY id DESC LIMIT 1",
+                             (session["chat_id"],)).fetchone()
+            if game:
+                c.execute("DELETE FROM game_winner_preset WHERE game_id=?", (game["id"],))
+        await cb.answer("Предустановка снята." if game else "Нет активной регистрации.")
+        await cb.message.edit_text(render_settings(session["chat_id"], "roulette"),
+                                   reply_markup=settings_kb("roulette"))
         return
     if action == "edit":
         game_type, field = parts[2], parts[3]
