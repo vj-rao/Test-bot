@@ -830,7 +830,6 @@ async def main():
     dp.message.register(cmd_help, Command("help"))
     dp.message.register(cmd_roulette, Command("roulette"))
     dp.message.register(cmd_cancel, Command("cancelgame"))
-    dp.message.register(cmd_cancel, Command("cancelroulette"))
     dp.message.register(cmd_stats, Command("stats"))
     dp.message.register(cmd_leaders, Command("leaders"))
     dp.message.register(cmd_history, Command("history"))
