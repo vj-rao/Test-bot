@@ -857,7 +857,7 @@ async def main():
         BotCommand(command="stats", description="Моя статистика"),
         BotCommand(command="leaders", description="Таблица лидеров"),
         BotCommand(command="history", description="Последние игры"),
-        BotCommand(command="cancelgame", description="Cancel game"),
+        BotCommand(command="cancelgame", description="Отменить игру (администратор)"),
         BotCommand(command="panel", description="Личная панель TURAN"),
         BotCommand(command="help", description="Помощь"),
     ])
