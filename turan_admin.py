@@ -13,11 +13,11 @@ router = Router(name="turan_private_admin")
 GAME_LABELS = {
     "roulette": "🔫 Русская рулетка",
     "bingo": "🎱 Бинго",
-    "emoji_darts": "🎯 Дартс",
-    "emoji_football": "⚽ Футбол",
-    "emoji_basketball": "🏀 Баскетбол",
-    "emoji_dice": "🎲 Кубик",
-    "emoji_bowling": "🎳 Боулинг",
+    "darts": "🎯 Дартс",
+    "football": "⚽ Футбол",
+    "basketball": "🏀 Баскетбол",
+    "dice": "🎲 Кубик",
+    "bowling": "🎳 Боулинг",
 }
 SETTING_LABELS = {
     "rules": "📜 Правила игры",
@@ -26,6 +26,7 @@ SETTING_LABELS = {
     "welcome": "👋 Приветствие игры",
     "round_text": "🎲 Текст раунда",
     "winner_text": "🏆 Поздравление победителя",
+    "eliminate_count": "☠️ Количество выбывающих за раунд (рулетка)",
 }
 
 
@@ -48,6 +49,7 @@ def init_admin_db():
             rules TEXT NOT NULL DEFAULT '', sponsor TEXT NOT NULL DEFAULT '',
             welcome TEXT NOT NULL DEFAULT '', round_text TEXT NOT NULL DEFAULT '',
             winner_text TEXT NOT NULL DEFAULT '',
+            eliminate_count INTEGER NOT NULL DEFAULT 1,
             PRIMARY KEY(chat_id, game_type)
         );
         CREATE TABLE IF NOT EXISTS turan_game_jokes (
@@ -59,6 +61,9 @@ def init_admin_db():
             PRIMARY KEY(game_id, joke_id)
         );
         """)
+        columns = {row["name"] for row in c.execute("PRAGMA table_info(turan_game_settings)")}
+        if "eliminate_count" not in columns:
+            c.execute("ALTER TABLE turan_game_settings ADD COLUMN eliminate_count INTEGER NOT NULL DEFAULT 1")
 
 
 def get_session(user_id):
@@ -91,7 +96,8 @@ def home_kb(chat_id):
 
 def settings_kb(game_type):
     rows = [[InlineKeyboardButton(text=label, callback_data=f"ta:edit:{game_type}:{key}")]
-            for key, label in SETTING_LABELS.items()]
+            for key, label in SETTING_LABELS.items()
+            if key != "eliminate_count" or game_type == "roulette"]
     rows.append([InlineKeyboardButton(text="⬅️ К выбору игры", callback_data="ta:home")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
@@ -110,7 +116,8 @@ def render_settings(chat_id, game_type):
             f"😂 Игровых реплик: {len(jokes)}\n"
             f"👋 Приветствие: {'задано' if welcome else 'по умолчанию'}\n"
             f"🎲 Текст раунда: {'задан' if round_text else 'по умолчанию'}\n"
-            f"🏆 Поздравление: {'задано' if winner_text else 'по умолчанию'}\n\n"
+            f"🏆 Поздравление: {'задано' if winner_text else 'по умолчанию'}\n"
+            f"☠️ Выбывающих за раунд: {row['eliminate_count'] if row and game_type == 'roulette' else '—'}\n\n"
             "Выбери параметр для редактирования.")
 
 
@@ -122,10 +129,15 @@ async def verify_admin(bot, chat_id, user_id):
         return False
 
 
-@router.message(Command("panel"))
+@router.message(Command("panel", "admin"))
 async def panel_command(message: Message, bot):
     if message.chat.type == "private":
-        await message.answer("Откройте панель из группы командой /panel, чтобы бот проверил права администратора.")
+        session = get_session(message.from_user.id) if message.from_user else None
+        if session and await verify_admin(bot, session["chat_id"], message.from_user.id):
+            set_session(message.from_user.id, session["chat_id"])
+            await message.answer("🏛 <b>TURAN CONTROL</b>\nВыберите игру:", reply_markup=home_kb(session["chat_id"]))
+        else:
+            await message.answer("Откройте панель из группы командой /panel, чтобы подтвердить права администратора.")
         return
     if not message.from_user or not await verify_admin(bot, message.chat.id, message.from_user.id):
         await message.answer("Панель доступна только администраторам группы.")
@@ -183,7 +195,12 @@ async def panel_callback(cb: CallbackQuery, bot):
         if game_type not in GAME_LABELS or field not in SETTING_LABELS:
             await cb.answer("Неизвестная настройка", show_alert=True); return
         set_session(cb.from_user.id, session["chat_id"], game_type, field)
-        if field == "jokes":
+        if field == "eliminate_count":
+            row, _ = get_settings(session["chat_id"], game_type)
+            current = row["eliminate_count"] if row else 1
+            text = (f"{SETTING_LABELS[field]}\n\nСейчас: {current}\n"
+                    "Отправьте одно значение: 1, 2, 3, 5 или 10.")
+        elif field == "jokes":
             _, jokes = get_settings(session["chat_id"], game_type)
             lines = [f"{j['id']}. {escape(j['joke_text'])}" for j in jokes]
             text = ("😂 <b>Игровые шутки и реплики</b>\n\n" + ("\n".join(lines) if lines else "Список пока пуст.") +
@@ -233,15 +250,31 @@ async def panel_text_input(message: Message, bot):
                           (chat_id, game_type, value))
             await message.answer("✅ Реплика добавлена.")
     else:
-        if len(value) > 3500:
-            await message.answer("Текст слишком длинный. Максимум 3500 символов.")
-            return
-        if value == "—":
-            value = ""
-        with db() as c:
-            c.execute("""INSERT INTO turan_game_settings(chat_id,game_type,{field}) VALUES(?,?,?)
-            ON CONFLICT(chat_id,game_type) DO UPDATE SET {field}=excluded.{field}""".format(field=field),
-                      (chat_id, game_type, value))
+        if field == "eliminate_count":
+            try:
+                count = int(value)
+            except ValueError:
+                await message.answer("Введите число: 1, 2, 3, 5 или 10.")
+                return
+            if count not in (1, 2, 3, 5, 10):
+                await message.answer("Допустимые значения: 1, 2, 3, 5 или 10.")
+                return
+            with db() as c:
+                c.execute("""INSERT INTO turan_game_settings(chat_id,game_type,eliminate_count) VALUES(?,?,?)
+                ON CONFLICT(chat_id,game_type) DO UPDATE SET eliminate_count=excluded.eliminate_count""",
+                          (chat_id, game_type, count))
+                c.execute("UPDATE games SET eliminate_count=? WHERE chat_id=? AND status='registration'",
+                          (count, chat_id))
+        else:
+            if len(value) > 3500:
+                await message.answer("Текст слишком длинный. Максимум 3500 символов.")
+                return
+            if value == "—":
+                value = ""
+            with db() as c:
+                c.execute("""INSERT INTO turan_game_settings(chat_id,game_type,{field}) VALUES(?,?,?)
+                ON CONFLICT(chat_id,game_type) DO UPDATE SET {field}=excluded.{field}""".format(field=field),
+                          (chat_id, game_type, value))
         await message.answer("✅ Настройка сохранена.")
     set_session(message.from_user.id, chat_id, game_type, field)
     await message.answer(render_settings(chat_id, game_type), reply_markup=settings_kb(game_type))
@@ -282,3 +315,12 @@ def take_game_joke(chat_id, game_id, game_type):
         c.execute("INSERT OR IGNORE INTO turan_game_joke_usage(game_id,joke_id) VALUES(?,?)",
                   (game_id, chosen["id"]))
         return chosen["joke_text"]
+
+
+def get_eliminate_count(chat_id):
+    row, _ = get_settings(chat_id, "roulette")
+    try:
+        value = int(row["eliminate_count"]) if row else 1
+    except (TypeError, ValueError):
+        value = 1
+    return value if value in (1, 2, 3, 5, 10) else 1

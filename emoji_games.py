@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from aiogram import Router, F
 from aiogram.filters import Command
 from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
+from turan_admin import get_public_blurb, get_custom_text, take_game_joke
 
 DB_PATH = os.getenv("DB_PATH", "roulette.sqlite3")
 router = Router(name="turan_emoji_games")
@@ -144,6 +145,9 @@ def status_text(c, g):
         text += "\nНажмите «Участвовать», чтобы записаться."
     elif g['status'] == 'review':
         text += "\n<b>Результаты тура готовы.</b> Администратор вручную выбирает выбывающих."
+    public_text = get_public_blurb(g['chat_id'], g['game_type'])
+    if public_text:
+        text += "\n\n" + public_text
     return text
 
 
@@ -405,7 +409,9 @@ async def emoji_callback(cb: CallbackQuery, bot):
         await cb.answer(f"Исключено: {len(queued)}")
         await refresh(cb, gid)
         if len(left) == 1:
-            await cb.message.answer(f"🏆 Победитель турнира: <b>{name(left[0])}</b>")
+            winner_text = get_custom_text(chat_id, g['game_type'], "winner_text")
+            suffix = f"\n{esc(winner_text)}" if winner_text else ""
+            await cb.message.answer(f"🏆 Победитель турнира: <b>{name(left[0])}</b>{suffix}")
         elif not left:
             await cb.message.answer("Турнир завершён без победителя: все участники исключены.")
         return
@@ -499,10 +505,12 @@ async def play_round(message, bot, gid):
             ).fetchall()
 
         icon, title, _ = GAMES[kind]
+        round_text = get_custom_text(g['chat_id'], kind, "round_text")
         await message.answer(
             f"{icon} <b>{title}: тур {round_no}</b>\n"
             f"Каждому участнику: {rolls} ручных броск(а).\n"
             f"На каждый бросок даётся {wait_seconds // 60} мин."
+            + (f"\n{esc(round_text)}" if round_text else "")
         )
         totals = {}
 
@@ -599,3 +607,6 @@ async def play_round(message, bot, gid):
                 return
             txt = status_text(c, g)
         await message.answer(txt, reply_markup=kb(g))
+        joke = take_game_joke(g['chat_id'], gid, kind)
+        if joke:
+            await message.answer(f"💬 {esc(joke)}")

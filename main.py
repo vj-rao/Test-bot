@@ -13,6 +13,10 @@ from aiogram.enums import ParseMode
 from aiogram.filters import Command, CommandStart
 from PIL import Image, ImageDraw, ImageFont
 from emoji_games import router as emoji_router, init_emoji_db
+from turan_admin import (
+    router as admin_router, init_admin_db, handle_start_payload,
+    get_public_blurb, get_custom_text, take_game_joke, get_eliminate_count,
+)
 
 from aiogram.types import (
     BotCommand,
@@ -208,6 +212,9 @@ async def start_game(bot: Bot, message: Message, game_id: int):
         conn.execute("UPDATE games SET status='playing' WHERE id=?", (game_id,))
         game = conn.execute("SELECT * FROM games WHERE id=?", (game_id,)).fetchone()
         text = game_text(conn, game)
+    public_text = get_public_blurb(game["chat_id"], "roulette")
+    if public_text:
+        text += "\n\n" + public_text
     await message.answer("🚦 <b>Игра началась!</b>\n\n" + text,
                          reply_markup=game_keyboard(game_id, "playing"))
 
@@ -228,12 +235,18 @@ async def finish_game(bot: Bot, chat_id: int, game_id: int, winner):
                  0 if player["alive"] else 1),
             )
         conn.execute("UPDATE games SET status='finished', finished_at=? WHERE id=?", (now_iso(), game_id))
-    await bot.send_message(chat_id, f"🏆 <b>Игра #{game_id} завершена!</b>\nПобедитель: {display_name(winner)}")
+    winner_text = get_custom_text(chat_id, "roulette", "winner_text")
+    suffix = f"\n{escape(winner_text)}" if winner_text else ""
+    await bot.send_message(chat_id, f"🏆 <b>Игра #{game_id} завершена!</b>\nПобедитель: {display_name(winner)}{suffix}")
 
-async def on_start(message: Message):
+async def on_start(message: Message, bot: Bot):
+    payload = (message.text or "").partition(" ")[2].strip()
+    if payload and await handle_start_payload(message, bot, payload):
+        return
     await message.answer(
         "Привет! Я бот «Рулетка на выбывание».\n"
-        "Команды: /roulette, /bingo, /emoji, /check, /re, /stats, /leaders, /history, /cancelroulette, /help"
+        "Для администрирования группы используйте /panel в группе.\n"
+        "Команды: /roulette, /bingo, /emoji, /check, /re, /stats, /leaders, /history, /cancelroulette, /panel, /help"
     )
 
 
@@ -244,7 +257,8 @@ async def cmd_help(message: Message):
         "/stats — ваша статистика в этой группе\n"
         "/leaders — таблица лидеров\n"
         "/history — последние завершённые игры\n"
-        "/cancelroulette — отменить текущую игру (администратор)\n\n"
+        "/cancelroulette — отменить текущую игру (администратор)\n"
+        "/panel — открыть личную панель управления TURAN (администратор)\n\n"
         "Настройка количества выбывающих доступна кнопкой «Настройки» во время регистрации.\nНовые игры с Telegram Dice: /emoji. Бинго: /bingo, /check, /re. Управление шутками: /jokeadd, /jokes, /jokedelete."
     )
 
@@ -262,11 +276,14 @@ async def cmd_roulette(message: Message, bot: Bot):
             return
         cur = conn.execute(
             "INSERT INTO games(chat_id,status,eliminate_count,created_at) VALUES(?,?,?,?)",
-            (message.chat.id, "registration", 1, now_iso()),
+            (message.chat.id, "registration", get_eliminate_count(message.chat.id), now_iso()),
         )
         game_id = cur.lastrowid
         game = conn.execute("SELECT * FROM games WHERE id=?", (game_id,)).fetchone()
         text = game_text(conn, game)
+    public_text = get_public_blurb(message.chat.id, "roulette")
+    if public_text:
+        text += "\n\n" + public_text
     await message.answer(text, reply_markup=game_keyboard(game_id, "registration"))
 
 
@@ -411,10 +428,10 @@ def bingo_keyboard(game_id, status):
 def bingo_status(conn, game):
     players=conn.execute("SELECT * FROM bingo_players WHERE game_id=? ORDER BY joined_at", (game["id"],)).fetchall()
     drawn=[r["number"] for r in conn.execute("SELECT number FROM bingo_draws WHERE game_id=? ORDER BY draw_order",(game["id"],)).fetchall()]
-    txt=f"🎱 <b>Бинго #{game['id']}</b> — {'регистрация' if game['status']=='registration' else 'игра'}\\n"
-    txt+=f"Участников: {len(players)}\\nВыпало: {len(drawn)} из 100\\n"
-    if drawn: txt+="\\nВыпавшие числа: "+", ".join(map(str,drawn))
-    txt+="\\n\\nОтправьте ответом на это сообщение 5 уникальных чисел от 1 до 100."
+    txt=f"🎱 <b>Бинго #{game['id']}</b> — {'регистрация' if game['status']=='registration' else 'игра'}\n"
+    txt+=f"Участников: {len(players)}\nВыпало: {len(drawn)} из 100\n"
+    if drawn: txt+="\nВыпавшие числа: "+", ".join(map(str,drawn))
+    txt+="\n\nОтправьте ответом на это сообщение 5 уникальных чисел от 1 до 100."
     return txt
 
 def parse_numbers(text):
@@ -439,6 +456,9 @@ async def cmd_bingo(message: Message, bot: Bot):
         gid=cur.lastrowid
         game=conn.execute("SELECT * FROM bingo_games WHERE id=?",(gid,)).fetchone()
         text=bingo_status(conn,game)
+    public_text = get_public_blurb(message.chat.id, "bingo")
+    if public_text:
+        text += "\n\n" + public_text
     m=await message.answer(text,reply_markup=bingo_keyboard(gid,"registration"))
     with db_connect() as conn: conn.execute("UPDATE bingo_games SET registration_message_id=? WHERE id=?",(m.message_id,gid))
 
@@ -471,7 +491,7 @@ async def cmd_check(message: Message):
         await message.answer("Вы не зарегистрированы в текущем Бинго."); return
     nums=list(map(int,player["numbers"].split(",")))
     matches=[n for n in nums if n in drawn]
-    await message.answer(f"🎱 Ваши числа: {nums}\\nСовпадения: {matches or 'пока нет'}\\nПрогресс: {len(matches)}/5")
+    await message.answer(f"🎱 Ваши числа: {nums}\nСовпадения: {matches or 'пока нет'}\nПрогресс: {len(matches)}/5")
 
 async def cmd_re(message: Message):
     if not message.from_user: return
@@ -498,7 +518,7 @@ async def cmd_jokes(message: Message, bot: Bot):
     if not await require_admin_message(message,bot): return
     with db_connect() as conn: rows=conn.execute("SELECT id,text FROM jokes WHERE chat_id=? ORDER BY id",(message.chat.id,)).fetchall()
     if not rows: await message.answer("Пул шуток пуст. Добавьте: /jokeadd текст"); return
-    await message.answer("<b>Шутки:</b>\\n"+"\\n".join(f"{r['id']}. {escape(r['text'])}" for r in rows)+"\\nУдаление: /jokedelete ID")
+    await message.answer("<b>Шутки:</b>\n"+"\n".join(f"{r['id']}. {escape(r['text'])}" for r in rows)+"\nУдаление: /jokedelete ID")
 
 async def cmd_jokedelete(message: Message, bot: Bot):
     if not await require_admin_message(message,bot): return
@@ -519,11 +539,15 @@ async def cmd_bingo_claim(message: Message):
     nums=list(map(int,player["numbers"].split(",")))
     if all(n in drawn for n in nums):
         with db_connect() as conn: conn.execute("UPDATE bingo_games SET status='finished' WHERE id=?",(game["id"],))
-        await message.reply(f"🏆 <b>BINGO!</b> Победитель: {escape(message.from_user.full_name)}\\nКомбинация: {nums}")
+        winner_text = get_custom_text(message.chat.id, "bingo", "winner_text")
+        suffix = f"\n{escape(winner_text)}" if winner_text else ""
+        await message.reply(f"🏆 <b>BINGO!</b> Победитель: {escape(message.from_user.full_name)}\nКомбинация: {nums}{suffix}")
     else:
         await message.reply("Пока не подтверждается — не все ваши числа выпали.")
 
 async def any_message_handler(message: Message, bot: Bot):
+    if message.chat.type == "private":
+        return
     if not message.from_user or not message.text or message.text.startswith("/") or message.text.lower().startswith("bingo"): return
     with db_connect() as conn:
         game=active_game(conn,message.chat.id)
@@ -578,7 +602,12 @@ async def callback_router(callback: CallbackQuery, bot: Bot):
                 players=conn.execute("SELECT * FROM bingo_players WHERE game_id=?",(game_id,)).fetchall()
                 if not players: await callback.answer("Нет участников.",show_alert=True); return
                 conn.execute("UPDATE bingo_games SET status='playing' WHERE id=?",(game_id,))
-            await callback.message.edit_text(f"🎱 Бинго #{game_id} началось!\nУчастников: {len(players)}",reply_markup=bingo_keyboard(game_id,"playing"))
+            public_text = get_public_blurb(bg["chat_id"], "bingo")
+            await callback.message.edit_text(
+                f"🎱 Бинго #{game_id} началось!\nУчастников: {len(players)}"
+                + (f"\n\n{public_text}" if public_text else ""),
+                reply_markup=bingo_keyboard(game_id,"playing"),
+            )
             await callback.answer("Игра началась."); return
         if action=="bgn":
             with db_connect() as conn:
@@ -593,7 +622,11 @@ async def callback_router(callback: CallbackQuery, bot: Bot):
                 order=len(used)+1
                 conn.execute("INSERT INTO bingo_draws(game_id,number,draw_order) VALUES(?,?,?)",(game_id,number,order))
                 players=conn.execute("SELECT * FROM bingo_players WHERE game_id=?",(game_id,)).fetchall()
-            await callback.message.answer(f"🎲 Выпало число: <b>{number}</b> ({order}/100)")
+            round_text = get_custom_text(bg["chat_id"], "bingo", "round_text")
+            await callback.message.answer(f"🎲 Выпало число: <b>{number}</b> ({order}/100)" + (f"\n{escape(round_text)}" if round_text else ""))
+            joke = take_game_joke(bg["chat_id"], game_id, "bingo")
+            if joke:
+                await callback.message.answer(f"💬 {escape(joke)}")
             await callback.answer("Число выпущено."); return
         if action=="bgc":
             with db_connect() as conn: conn.execute("UPDATE bingo_games SET status='cancelled' WHERE id=?",(game_id,))
@@ -719,6 +752,9 @@ async def callback_router(callback: CallbackQuery, bot: Bot):
             except Exception as exc:
                 log.exception("Не удалось отправить анимацию колеса: %s", exc)
                 await callback.message.answer(f"🎯 Выбывает: {display_name(loser)}")
+            joke = take_game_joke(chat_id, game_id, "roulette")
+            if joke:
+                await callback.message.answer(f"💬 {escape(joke)}")
             remaining_for_wheel = [p for p in remaining_for_wheel
                                    if p["user_id"] != loser["user_id"]]
 
@@ -735,9 +771,11 @@ async def callback_router(callback: CallbackQuery, bot: Bot):
         if winner:
             await finish_game(bot, chat_id, game_id, winner)
         else:
+            round_text = get_custom_text(chat_id, "roulette", "round_text")
             await callback.message.answer(
                 f"🎯 <b>Раунд завершён!</b>\nВыбыли: {', '.join(escape(p['full_name']) for p in losers)}"
                 f"\n\nОсталось участников: {len(remaining)}"
+                + (f"\n{escape(round_text)}" if round_text else "")
             )
         await refresh_game_message(bot, callback.message, game_id)
         return
@@ -762,8 +800,10 @@ async def main():
         raise RuntimeError("Не задан BOT_TOKEN. Укажите токен через переменную окружения.")
     init_db()
     init_emoji_db()
+    init_admin_db()
     bot = Bot(BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
     dp = Dispatcher()
+    dp.include_router(admin_router)
     dp.include_router(emoji_router)
 
     dp.message.register(on_start, CommandStart())
@@ -780,8 +820,8 @@ async def main():
     dp.message.register(cmd_jokeadd, Command("jokeadd"))
     dp.message.register(cmd_jokes, Command("jokes"))
     dp.message.register(cmd_jokedelete, Command("jokedelete"))
-    dp.message.register(cmd_bingo_claim, F.text.regexp(r"(?i)^bingo(?:\\s+.*)?$"))
-    dp.message.register(any_message_handler,F.text,~F.text.regexp(r"^/emoji(?:@\w+)?(?:\s|$)"))
+    dp.message.register(cmd_bingo_claim, F.text.regexp(r"(?i)^bingo(?:\s+.*)?$"))
+    dp.message.register(any_message_handler, F.text, ~F.text.startswith("/"), F.chat.type != "private")
     dp.callback_query.register(callback_router, F.data.startswith(("rj:", "ru:", "rs:", "re:", "rm:", "rb:", "rr:", "rc:", "bgj:", "bgs:", "bgn:", "bgc:")))
     
     await bot.set_my_commands([
@@ -798,6 +838,7 @@ async def main():
         BotCommand(command="leaders", description="Таблица лидеров"),
         BotCommand(command="history", description="Последние игры"),
         BotCommand(command="cancelroulette", description="Отменить игру (администратор)"),
+        BotCommand(command="panel", description="Личная панель TURAN"),
         BotCommand(command="help", description="Помощь"),
     ])
 
