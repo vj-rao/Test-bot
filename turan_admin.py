@@ -135,7 +135,7 @@ async def panel_command(message: Message, bot):
         session = get_session(message.from_user.id) if message.from_user else None
         if session and await verify_admin(bot, session["chat_id"], message.from_user.id):
             set_session(message.from_user.id, session["chat_id"])
-            await message.answer("🏛 <b>TURAN CONTROL</b>\\nВыберите игру:", reply_markup=home_kb(session["chat_id"]))
+            await message.answer("🏛 <b>TURAN CONTROL</b>\nВыберите игру:", reply_markup=home_kb(session["chat_id"]))
         else:
             await message.answer("Откройте панель из группы командой /panel, чтобы подтвердить права администратора.")
         return
@@ -198,7 +198,7 @@ async def panel_callback(cb: CallbackQuery, bot):
         if field == "eliminate_count":
             row, _ = get_settings(session["chat_id"], game_type)
             current = row["eliminate_count"] if row else 1
-            text = (f"{SETTING_LABELS[field]}\\n\\nСейчас: {current}\\n"
+            text = (f"{SETTING_LABELS[field]}\n\nСейчас: {current}\n"
                     "Отправьте одно значение: 1, 2, 3, 5 или 10.")
         elif field == "jokes":
             _, jokes = get_settings(session["chat_id"], game_type)
