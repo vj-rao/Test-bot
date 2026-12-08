@@ -213,11 +213,8 @@ async def start_game(bot: Bot, message: Message, game_id: int):
         game = conn.execute("SELECT * FROM games WHERE id=?", (game_id,)).fetchone()
         text = game_text(conn, game)
     public_text = get_public_blurb(game["chat_id"], "roulette")
-    welcome = get_custom_text(game["chat_id"], "roulette", "welcome")
     if public_text:
         text += "\n\n" + public_text
-    if welcome:
-        text += "\n\n" + escape(welcome)
     await message.answer("🚦 <b>Игра началась!</b>\n\n" + text,
                          reply_markup=game_keyboard(game_id, "playing"))
 
@@ -283,6 +280,9 @@ async def cmd_roulette(message: Message, bot: Bot):
         game_id = cur.lastrowid
         game = conn.execute("SELECT * FROM games WHERE id=?", (game_id,)).fetchone()
         text = game_text(conn, game)
+    public_text = get_public_blurb(message.chat.id, "roulette")
+    if public_text:
+        text += "\n\n" + public_text
     await message.answer(text, reply_markup=game_keyboard(game_id, "registration"))
 
 
@@ -456,11 +456,8 @@ async def cmd_bingo(message: Message, bot: Bot):
         game=conn.execute("SELECT * FROM bingo_games WHERE id=?",(gid,)).fetchone()
         text=bingo_status(conn,game)
     public_text = get_public_blurb(message.chat.id, "bingo")
-    welcome = get_custom_text(message.chat.id, "bingo", "welcome")
     if public_text:
         text += "\n\n" + public_text
-    if welcome:
-        text += "\n\n" + escape(welcome)
     m=await message.answer(text,reply_markup=bingo_keyboard(gid,"registration"))
     with db_connect() as conn: conn.execute("UPDATE bingo_games SET registration_message_id=? WHERE id=?",(m.message_id,gid))
 
@@ -765,9 +762,11 @@ async def callback_router(callback: CallbackQuery, bot: Bot):
         if winner:
             await finish_game(bot, chat_id, game_id, winner)
         else:
+            round_text = get_custom_text(chat_id, "roulette", "round_text")
             await callback.message.answer(
                 f"🎯 <b>Раунд завершён!</b>\nВыбыли: {', '.join(escape(p['full_name']) for p in losers)}"
                 f"\n\nОсталось участников: {len(remaining)}"
+                + (f"\n{escape(round_text)}" if round_text else "")
             )
         await refresh_game_message(bot, callback.message, game_id)
         return
@@ -830,6 +829,7 @@ async def main():
         BotCommand(command="leaders", description="Таблица лидеров"),
         BotCommand(command="history", description="Последние игры"),
         BotCommand(command="cancelroulette", description="Отменить игру (администратор)"),
+        BotCommand(command="panel", description="Личная панель TURAN"),
         BotCommand(command="help", description="Помощь"),
     ])
 
