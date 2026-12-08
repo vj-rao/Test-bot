@@ -1,0 +1,284 @@
+"""Private TURAN admin panel and per-game text settings for aiogram 3."""
+import os
+import sqlite3
+from html import escape
+
+from aiogram import Router, F
+from aiogram.filters import Command
+from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
+
+DB_PATH = os.getenv("DB_PATH", "roulette.sqlite3")
+router = Router(name="turan_private_admin")
+
+GAME_LABELS = {
+    "roulette": "🔫 Русская рулетка",
+    "bingo": "🎱 Бинго",
+    "emoji_darts": "🎯 Дартс",
+    "emoji_football": "⚽ Футбол",
+    "emoji_basketball": "🏀 Баскетбол",
+    "emoji_dice": "🎲 Кубик",
+    "emoji_bowling": "🎳 Боулинг",
+}
+SETTING_LABELS = {
+    "rules": "📜 Правила игры",
+    "sponsor": "🤝 Спонсор",
+    "jokes": "😂 Шутки и игровые реплики",
+    "welcome": "👋 Приветствие игры",
+    "round_text": "🎲 Текст раунда",
+    "winner_text": "🏆 Поздравление победителя",
+}
+
+
+def db():
+    c = sqlite3.connect(DB_PATH, timeout=30)
+    c.row_factory = sqlite3.Row
+    c.execute("PRAGMA foreign_keys=ON")
+    return c
+
+
+def init_admin_db():
+    with db() as c:
+        c.executescript("""
+        CREATE TABLE IF NOT EXISTS turan_admin_sessions (
+            user_id INTEGER PRIMARY KEY, chat_id INTEGER NOT NULL, game_type TEXT,
+            state TEXT, updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE TABLE IF NOT EXISTS turan_game_settings (
+            chat_id INTEGER NOT NULL, game_type TEXT NOT NULL,
+            rules TEXT NOT NULL DEFAULT '', sponsor TEXT NOT NULL DEFAULT '',
+            welcome TEXT NOT NULL DEFAULT '', round_text TEXT NOT NULL DEFAULT '',
+            winner_text TEXT NOT NULL DEFAULT '',
+            PRIMARY KEY(chat_id, game_type)
+        );
+        CREATE TABLE IF NOT EXISTS turan_game_jokes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id INTEGER NOT NULL,
+            game_type TEXT NOT NULL, joke_text TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS turan_game_joke_usage (
+            game_id INTEGER NOT NULL, joke_id INTEGER NOT NULL,
+            PRIMARY KEY(game_id, joke_id)
+        );
+        """)
+
+
+def get_session(user_id):
+    with db() as c:
+        return c.execute("SELECT * FROM turan_admin_sessions WHERE user_id=?", (user_id,)).fetchone()
+
+
+def set_session(user_id, chat_id, game_type=None, state=None):
+    with db() as c:
+        c.execute("""INSERT INTO turan_admin_sessions(user_id,chat_id,game_type,state,updated_at)
+        VALUES(?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET
+        chat_id=excluded.chat_id, game_type=excluded.game_type, state=excluded.state,
+        updated_at=CURRENT_TIMESTAMP""", (user_id, chat_id, game_type, state))
+
+
+def get_settings(chat_id, game_type):
+    with db() as c:
+        row = c.execute("SELECT * FROM turan_game_settings WHERE chat_id=? AND game_type=?",
+                        (chat_id, game_type)).fetchone()
+        jokes = c.execute("SELECT id,joke_text FROM turan_game_jokes WHERE chat_id=? AND game_type=? ORDER BY id",
+                          (chat_id, game_type)).fetchall()
+    return row, jokes
+
+
+def home_kb(chat_id):
+    rows = [[InlineKeyboardButton(text=label, callback_data=f"ta:game:{key}")]
+            for key, label in GAME_LABELS.items()]
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def settings_kb(game_type):
+    rows = [[InlineKeyboardButton(text=label, callback_data=f"ta:edit:{game_type}:{key}")]
+            for key, label in SETTING_LABELS.items()]
+    rows.append([InlineKeyboardButton(text="⬅️ К выбору игры", callback_data="ta:home")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def render_settings(chat_id, game_type):
+    row, jokes = get_settings(chat_id, game_type)
+    rules = row["rules"] if row else ""
+    sponsor = row["sponsor"] if row else ""
+    welcome = row["welcome"] if row else ""
+    round_text = row["round_text"] if row else ""
+    winner_text = row["winner_text"] if row else ""
+    label = GAME_LABELS[game_type]
+    return (f"⚙️ <b>Настройки: {label}</b>\n\n"
+            f"📜 Правила: {'заданы' if rules else 'не заданы'}\n"
+            f"🤝 Спонсор: {'задан' if sponsor else 'не задан'}\n"
+            f"😂 Игровых реплик: {len(jokes)}\n"
+            f"👋 Приветствие: {'задано' if welcome else 'по умолчанию'}\n"
+            f"🎲 Текст раунда: {'задан' if round_text else 'по умолчанию'}\n"
+            f"🏆 Поздравление: {'задано' if winner_text else 'по умолчанию'}\n\n"
+            "Выбери параметр для редактирования.")
+
+
+async def verify_admin(bot, chat_id, user_id):
+    try:
+        member = await bot.get_chat_member(chat_id, user_id)
+        return member.status in ("creator", "administrator")
+    except Exception:
+        return False
+
+
+@router.message(Command("panel"))
+async def panel_command(message: Message, bot):
+    if message.chat.type == "private":
+        await message.answer("Откройте панель из группы командой /panel, чтобы бот проверил права администратора.")
+        return
+    if not message.from_user or not await verify_admin(bot, message.chat.id, message.from_user.id):
+        await message.answer("Панель доступна только администраторам группы.")
+        return
+    me = await bot.get_me()
+    link = f"https://t.me/{me.username}?start=turan_{message.chat.id}"
+    kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🔐 Открыть личную панель TURAN", url=link)]])
+    await message.answer("Управление играми и настройками доступно в личном чате с ботом.", reply_markup=kb)
+
+
+async def handle_start_payload(message: Message, bot, payload: str):
+    if not payload.startswith("turan_") or message.chat.type != "private" or not message.from_user:
+        return False
+    try:
+        chat_id = int(payload.split("_", 1)[1])
+    except ValueError:
+        await message.answer("Некорректная ссылка панели. Вернитесь в группу и используйте /panel.")
+        return True
+    if not await verify_admin(bot, chat_id, message.from_user.id):
+        await message.answer("⛔ У вас нет прав администратора в этой группе.")
+        return True
+    set_session(message.from_user.id, chat_id)
+    chat = await bot.get_chat(chat_id)
+    title = escape(chat.title or "группа")
+    await message.answer(f"🏛 <b>TURAN CONTROL</b>\nГруппа: <b>{title}</b>\n\nВыберите игру:", reply_markup=home_kb(chat_id))
+    return True
+
+
+@router.callback_query(F.data.startswith("ta:"))
+async def panel_callback(cb: CallbackQuery, bot):
+    if not cb.from_user or not cb.message or cb.message.chat.type != "private":
+        await cb.answer("Откройте панель в личном чате с ботом.", show_alert=True)
+        return
+    session = get_session(cb.from_user.id)
+    if not session or not await verify_admin(bot, session["chat_id"], cb.from_user.id):
+        await cb.answer("Нет доступа к панели.", show_alert=True)
+        return
+    parts = cb.data.split(":")
+    action = parts[1]
+    if action == "home":
+        set_session(cb.from_user.id, session["chat_id"])
+        await cb.message.edit_text("🏛 <b>TURAN CONTROL</b>\nВыберите игру:", reply_markup=home_kb(session["chat_id"]))
+        await cb.answer()
+        return
+    if action == "game":
+        game_type = parts[2]
+        if game_type not in GAME_LABELS:
+            await cb.answer("Неизвестная игра", show_alert=True); return
+        set_session(cb.from_user.id, session["chat_id"], game_type)
+        await cb.message.edit_text(render_settings(session["chat_id"], game_type), reply_markup=settings_kb(game_type))
+        await cb.answer()
+        return
+    if action == "edit":
+        game_type, field = parts[2], parts[3]
+        if game_type not in GAME_LABELS or field not in SETTING_LABELS:
+            await cb.answer("Неизвестная настройка", show_alert=True); return
+        set_session(cb.from_user.id, session["chat_id"], game_type, field)
+        if field == "jokes":
+            _, jokes = get_settings(session["chat_id"], game_type)
+            lines = [f"{j['id']}. {escape(j['joke_text'])}" for j in jokes]
+            text = ("😂 <b>Игровые шутки и реплики</b>\n\n" + ("\n".join(lines) if lines else "Список пока пуст.") +
+                    "\n\nОтправьте новое сообщение, чтобы добавить реплику. Для удаления отправьте: удалить ID")
+        else:
+            row, _ = get_settings(session["chat_id"], game_type)
+            current = row[field] if row else ""
+            text = (f"{SETTING_LABELS[field]}\n\nТекущее значение:\n{escape(current) if current else 'Не задано'}\n\n"
+                    "Отправьте новое значение одним сообщением. Чтобы очистить поле, отправьте —")
+        back = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="⬅️ Назад", callback_data=f"ta:game:{game_type}")]])
+        await cb.message.edit_text(text, reply_markup=back)
+        await cb.answer()
+        return
+    await cb.answer()
+
+
+@router.message(F.chat.type == "private", F.text, ~F.text.startswith("/"))
+async def panel_text_input(message: Message, bot):
+    if not message.from_user:
+        return
+    session = get_session(message.from_user.id)
+    if not session or not session["state"] or not session["game_type"]:
+        return
+    if not await verify_admin(bot, session["chat_id"], message.from_user.id):
+        set_session(message.from_user.id, session["chat_id"], None, None)
+        await message.answer("⛔ Доступ закрыт: вы больше не администратор этой группы.")
+        return
+    value = (message.text or "").strip()
+    game_type, field, chat_id = session["game_type"], session["state"], session["chat_id"]
+    if field == "jokes":
+        if value.lower().startswith("удалить "):
+            try:
+                joke_id = int(value.split(maxsplit=1)[1])
+            except (ValueError, IndexError):
+                await message.answer("Формат удаления: удалить ID")
+                return
+            with db() as c:
+                cur = c.execute("DELETE FROM turan_game_jokes WHERE id=? AND chat_id=? AND game_type=?",
+                                (joke_id, chat_id, game_type))
+            await message.answer("Реплика удалена." if cur.rowcount else "Реплика не найдена.")
+        else:
+            if len(value) > 700:
+                await message.answer("Слишком длинная реплика. Максимум 700 символов.")
+                return
+            with db() as c:
+                c.execute("INSERT INTO turan_game_jokes(chat_id,game_type,joke_text) VALUES(?,?,?)",
+                          (chat_id, game_type, value))
+            await message.answer("✅ Реплика добавлена.")
+    else:
+        if len(value) > 3500:
+            await message.answer("Текст слишком длинный. Максимум 3500 символов.")
+            return
+        if value == "—":
+            value = ""
+        with db() as c:
+            c.execute("""INSERT INTO turan_game_settings(chat_id,game_type,{field}) VALUES(?,?,?)
+            ON CONFLICT(chat_id,game_type) DO UPDATE SET {field}=excluded.{field}""".format(field=field),
+                      (chat_id, game_type, value))
+        await message.answer("✅ Настройка сохранена.")
+    set_session(message.from_user.id, chat_id, game_type, field)
+    await message.answer(render_settings(chat_id, game_type), reply_markup=settings_kb(game_type))
+
+
+def get_public_blurb(chat_id, game_type):
+    row, _ = get_settings(chat_id, game_type)
+    if not row:
+        return ""
+    parts = []
+    if row["rules"]:
+        parts.append("📜 <b>Правила:</b>\n" + escape(row["rules"]))
+    if row["sponsor"]:
+        parts.append("🤝 <b>Спонсор:</b>\n" + escape(row["sponsor"]))
+    if row["welcome"]:
+        parts.append(escape(row["welcome"]))
+    return "\n\n".join(parts)
+
+
+def get_custom_text(chat_id, game_type, field):
+    if field not in ("welcome", "round_text", "winner_text"):
+        return ""
+    row, _ = get_settings(chat_id, game_type)
+    return (row[field] or "") if row else ""
+
+
+def take_game_joke(chat_id, game_id, game_type):
+    """Return one random unused line for this game; never repeats within a game."""
+    import random
+    with db() as c:
+        rows = c.execute("""SELECT id,joke_text FROM turan_game_jokes
+            WHERE chat_id=? AND game_type=? AND id NOT IN
+            (SELECT joke_id FROM turan_game_joke_usage WHERE game_id=?)""",
+                         (chat_id, game_type, game_id)).fetchall()
+        if not rows:
+            return ""
+        chosen = random.choice(rows)
+        c.execute("INSERT OR IGNORE INTO turan_game_joke_usage(game_id,joke_id) VALUES(?,?)",
+                  (game_id, chosen["id"]))
+        return chosen["joke_text"]
