@@ -427,10 +427,10 @@ def bingo_keyboard(game_id, status):
 def bingo_status(conn, game):
     players=conn.execute("SELECT * FROM bingo_players WHERE game_id=? ORDER BY joined_at", (game["id"],)).fetchall()
     drawn=[r["number"] for r in conn.execute("SELECT number FROM bingo_draws WHERE game_id=? ORDER BY draw_order",(game["id"],)).fetchall()]
-    txt=f"🎱 <b>Бинго #{game['id']}</b> — {'регистрация' if game['status']=='registration' else 'игра'}\\n"
-    txt+=f"Участников: {len(players)}\\nВыпало: {len(drawn)} из 100\\n"
-    if drawn: txt+="\\nВыпавшие числа: "+", ".join(map(str,drawn))
-    txt+="\\n\\nОтправьте ответом на это сообщение 5 уникальных чисел от 1 до 100."
+    txt=f"🎱 <b>Бинго #{game['id']}</b> — {'регистрация' if game['status']=='registration' else 'игра'}\n"
+    txt+=f"Участников: {len(players)}\nВыпало: {len(drawn)} из 100\n"
+    if drawn: txt+="\nВыпавшие числа: "+", ".join(map(str,drawn))
+    txt+="\n\nОтправьте ответом на это сообщение 5 уникальных чисел от 1 до 100."
     return txt
 
 def parse_numbers(text):
@@ -490,7 +490,7 @@ async def cmd_check(message: Message):
         await message.answer("Вы не зарегистрированы в текущем Бинго."); return
     nums=list(map(int,player["numbers"].split(",")))
     matches=[n for n in nums if n in drawn]
-    await message.answer(f"🎱 Ваши числа: {nums}\\nСовпадения: {matches or 'пока нет'}\\nПрогресс: {len(matches)}/5")
+    await message.answer(f"🎱 Ваши числа: {nums}\nСовпадения: {matches or 'пока нет'}\nПрогресс: {len(matches)}/5")
 
 async def cmd_re(message: Message):
     if not message.from_user: return
@@ -517,7 +517,7 @@ async def cmd_jokes(message: Message, bot: Bot):
     if not await require_admin_message(message,bot): return
     with db_connect() as conn: rows=conn.execute("SELECT id,text FROM jokes WHERE chat_id=? ORDER BY id",(message.chat.id,)).fetchall()
     if not rows: await message.answer("Пул шуток пуст. Добавьте: /jokeadd текст"); return
-    await message.answer("<b>Шутки:</b>\\n"+"\\n".join(f"{r['id']}. {escape(r['text'])}" for r in rows)+"\\nУдаление: /jokedelete ID")
+    await message.answer("<b>Шутки:</b>\n"+"\n".join(f"{r['id']}. {escape(r['text'])}" for r in rows)+"\nУдаление: /jokedelete ID")
 
 async def cmd_jokedelete(message: Message, bot: Bot):
     if not await require_admin_message(message,bot): return
@@ -539,8 +539,8 @@ async def cmd_bingo_claim(message: Message):
     if all(n in drawn for n in nums):
         with db_connect() as conn: conn.execute("UPDATE bingo_games SET status='finished' WHERE id=?",(game["id"],))
         winner_text = get_custom_text(message.chat.id, "bingo", "winner_text")
-        suffix = f"\\n{escape(winner_text)}" if winner_text else ""
-        await message.reply(f"🏆 <b>BINGO!</b> Победитель: {escape(message.from_user.full_name)}\\nКомбинация: {nums}{suffix}")
+        suffix = f"\n{escape(winner_text)}" if winner_text else ""
+        await message.reply(f"🏆 <b>BINGO!</b> Победитель: {escape(message.from_user.full_name)}\nКомбинация: {nums}{suffix}")
     else:
         await message.reply("Пока не подтверждается — не все ваши числа выпали.")
 
