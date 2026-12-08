@@ -819,7 +819,7 @@ async def main():
     dp.message.register(cmd_jokeadd, Command("jokeadd"))
     dp.message.register(cmd_jokes, Command("jokes"))
     dp.message.register(cmd_jokedelete, Command("jokedelete"))
-    dp.message.register(cmd_bingo_claim, F.text.regexp(r"(?i)^bingo(?:\\s+.*)?$"))
+    dp.message.register(cmd_bingo_claim, F.text.regexp(r"(?i)^bingo(?:\s+.*)?$"))
     dp.message.register(any_message_handler, F.text, ~F.text.startswith("/"), F.chat.type != "private")
     dp.callback_query.register(callback_router, F.data.startswith(("rj:", "ru:", "rs:", "re:", "rm:", "rb:", "rr:", "rc:", "bgj:", "bgs:", "bgn:", "bgc:")))
     
