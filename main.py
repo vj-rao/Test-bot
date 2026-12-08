@@ -12,7 +12,7 @@ from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.filters import Command, CommandStart
 from turan_wheel import make_wheel_gif
-from emoji_games import router as emoji_router, init_emoji_db
+from emoji_games import router as emoji_router, init_emoji_db, GAMES as EMOJI_GAMES
 from turan_admin import (
     router as admin_router, init_admin_db, handle_start_payload,
     get_public_blurb, get_custom_text, take_game_joke, get_eliminate_count,
@@ -250,7 +250,7 @@ async def on_start(message: Message, bot: Bot):
     await message.answer(
         "Привет! Я бот «Рулетка на выбывание».\n"
         "Для администрирования группы используйте /panel в группе.\n"
-        "Команды: /roulette, /bingo, /emoji, /check, /re, /stats, /leaders, /history, /cancelgame, /panel, /help"
+        "Для создания игры используйте /game.\nКоманды: /game, /check, /re, /stats, /leaders, /history, /cancelgame, /panel, /help"
     )
 
 
@@ -265,6 +265,87 @@ async def cmd_help(message: Message):
         "/panel — открыть личную панель управления TURAN (администратор)\n\n"
         "Настройка количества выбывающих доступна кнопкой «Настройки» во время регистрации.\nНовые игры с Telegram Dice: /emoji. Бинго: /bingo, /check, /re. Управление шутками: /jokeadd, /jokes, /jokedelete."
     )
+
+
+async def cmd_game(message: Message, bot: Bot):
+    """Unified game creation entry point."""
+    if message.chat.type == "private":
+        await message.answer("Откройте группу и используйте /game для создания игры.")
+        return
+    if not await require_admin_message(message, bot):
+        return
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🎡 Русская рулетка", callback_data="newgame:roulette")],
+        [InlineKeyboardButton(text="🎱 Бинго", callback_data="newgame:bingo")],
+        [InlineKeyboardButton(text="🎮 Игра с эмодзи", callback_data="newgame:emoji")],
+    ])
+    await message.answer("🎮 <b>TURAN — создание игры</b>\nВыберите режим:", reply_markup=keyboard)
+
+
+async def create_game_callback(callback: CallbackQuery, bot: Bot):
+    if not callback.message or not callback.from_user:
+        await callback.answer()
+        return
+    if not await is_admin(bot, callback.message.chat.id, callback.from_user.id):
+        await callback.answer("Создавать игры может только администратор.", show_alert=True)
+        return
+    game_type = (callback.data or "").partition(":")[2]
+    chat_id = callback.message.chat.id
+
+    if game_type == "emoji":
+        rows = [
+            [InlineKeyboardButton(text=f"{v[0]} {v[1]}", callback_data=f"eg:new:{key}")]
+            for key, v in EMOJI_GAMES.items()
+        ]
+        await callback.message.answer(
+            "🎮 <b>TURAN — выберите игру с эмодзи</b>",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
+        )
+        await callback.answer("Выберите режим.")
+        return
+
+    if game_type == "roulette":
+        with db_connect() as conn:
+            if active_game(conn, chat_id):
+                await callback.answer("В группе уже есть активная рулетка.", show_alert=True)
+                return
+            cur = conn.execute(
+                "INSERT INTO games(chat_id,status,eliminate_count,created_at) VALUES(?,?,?,?)",
+                (chat_id, "registration", get_eliminate_count(chat_id), now_iso()),
+            )
+            game_id = cur.lastrowid
+            game = conn.execute("SELECT * FROM games WHERE id=?", (game_id,)).fetchone()
+            text = game_text(conn, game)
+        public_text = get_public_blurb(chat_id, "roulette")
+        if public_text:
+            text += "\n\n" + public_text
+        await callback.message.answer(text, reply_markup=game_keyboard(game_id, "registration"))
+        await callback.answer("Рулетка создана.")
+        return
+
+    if game_type == "bingo":
+        with db_connect() as conn:
+            if bingo_active(conn, chat_id):
+                await callback.answer("В группе уже есть активное Бинго.", show_alert=True)
+                return
+            cur = conn.execute(
+                "INSERT INTO bingo_games(chat_id,status,created_at) VALUES(?,?,?)",
+                (chat_id, "registration", now_iso()),
+            )
+            game_id = cur.lastrowid
+            game = conn.execute("SELECT * FROM bingo_games WHERE id=?", (game_id,)).fetchone()
+            text = bingo_status(conn, game)
+        public_text = get_public_blurb(chat_id, "bingo")
+        if public_text:
+            text += "\n\n" + public_text
+        posted = await callback.message.answer(text, reply_markup=bingo_keyboard(game_id, "registration"))
+        with db_connect() as conn:
+            conn.execute("UPDATE bingo_games SET registration_message_id=? WHERE id=?",
+                         (posted.message_id, game_id))
+        await callback.answer("Бинго создано.")
+        return
+
+    await callback.answer("Неизвестный режим игры.", show_alert=True)
 
 
 async def cmd_roulette(message: Message, bot: Bot):
@@ -770,6 +851,7 @@ async def main():
 
     dp.message.register(on_start, CommandStart())
     dp.message.register(cmd_help, Command("help"))
+    dp.message.register(cmd_game, Command("game"))
     dp.message.register(cmd_roulette, Command("roulette"))
     dp.message.register(cmd_cancel, Command("cancelgame"))
     dp.message.register(cmd_stats, Command("stats"))
@@ -784,18 +866,15 @@ async def main():
     dp.message.register(cmd_jokedelete, Command("jokedelete"))
     dp.message.register(cmd_bingo_claim, F.text.regexp(r"(?i)^bingo(?:\s+.*)?$"))
     dp.message.register(any_message_handler, F.text, ~F.text.startswith("/"), F.chat.type != "private")
+    dp.callback_query.register(create_game_callback, F.data.startswith("newgame:"))
     dp.callback_query.register(callback_router, F.data.startswith(("rj:", "ru:", "rs:", "re:", "rm:", "rb:", "rr:", "rc:", "bgj:", "bgs:", "bgn:", "bgc:")))
     
     await bot.set_my_commands([
-        BotCommand(command="roulette", description="Создать рулетку (администратор)"),
-        BotCommand(command="bingo", description="Создать Бинго (администратор)"),
-        BotCommand(command="emoji", description="Создать турнир с эмодзи (администратор)"),
+        BotCommand(command="game", description="Создать игру TURAN (администратор)"),
         BotCommand(command="check", description="Проверить числа Бинго"),
         BotCommand(command="grant", description="Выдать 6 чисел игроку (администратор)"),
         BotCommand(command="re", description="Заменить числа Бинго"),
-        BotCommand(command="jokeadd", description="Добавить шутку (администратор)"),
-        BotCommand(command="jokes", description="Список шуток (администратор)"),
-        BotCommand(command="jokedelete", description="Удалить шутку (администратор)"),
+
         BotCommand(command="stats", description="Моя статистика"),
         BotCommand(command="leaders", description="Таблица лидеров"),
         BotCommand(command="history", description="Последние игры"),
