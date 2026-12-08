@@ -250,7 +250,7 @@ async def on_start(message: Message, bot: Bot):
     await message.answer(
         "Привет! Я бот «Рулетка на выбывание».\n"
         "Для администрирования группы используйте /panel в группе.\n"
-        "Команды: /roulette, /bingo, /emoji, /check, /re, /stats, /leaders, /history, /cancelroulette, /panel, /help"
+        "Команды: /roulette, /bingo, /emoji, /check, /re, /stats, /leaders, /history, /cancelgame, /panel, /help"
     )
 
 
@@ -261,7 +261,7 @@ async def cmd_help(message: Message):
         "/stats — ваша статистика в этой группе\n"
         "/leaders — таблица лидеров\n"
         "/history — последние завершённые игры\n"
-        "/cancelroulette — отменить текущую игру (администратор)\n"
+        "/cancelgame — отменить текущую игру (администратор)\n"
         "/panel — открыть личную панель управления TURAN (администратор)\n\n"
         "Настройка количества выбывающих доступна кнопкой «Настройки» во время регистрации.\nНовые игры с Telegram Dice: /emoji. Бинго: /bingo, /check, /re. Управление шутками: /jokeadd, /jokes, /jokedelete."
     )
@@ -829,6 +829,7 @@ async def main():
     dp.message.register(on_start, CommandStart())
     dp.message.register(cmd_help, Command("help"))
     dp.message.register(cmd_roulette, Command("roulette"))
+    dp.message.register(cmd_cancel, Command("cancelgame"))
     dp.message.register(cmd_cancel, Command("cancelroulette"))
     dp.message.register(cmd_stats, Command("stats"))
     dp.message.register(cmd_leaders, Command("leaders"))
@@ -857,7 +858,7 @@ async def main():
         BotCommand(command="stats", description="Моя статистика"),
         BotCommand(command="leaders", description="Таблица лидеров"),
         BotCommand(command="history", description="Последние игры"),
-        BotCommand(command="cancelroulette", description="Отменить игру (администратор)"),
+        BotCommand(command="cancelgame", description="Cancel game"),
         BotCommand(command="panel", description="Личная панель TURAN"),
         BotCommand(command="help", description="Помощь"),
     ])
