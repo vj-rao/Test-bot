@@ -11,7 +11,7 @@ from aiogram import Bot, Dispatcher, F
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.filters import Command, CommandStart
-from PIL import Image, ImageDraw, ImageFont
+from turan_wheel import make_wheel_gif
 from emoji_games import router as emoji_router, init_emoji_db
 from turan_admin import (
     router as admin_router, init_admin_db, handle_start_payload,
@@ -356,64 +356,6 @@ async def cmd_history(message: Message):
     for g in rows:
         lines.append(f"Игра #{g['id']} — {g['finished_at'] or g['created_at']}")
     await message.answer("\n".join(lines))
-
-
-def make_wheel_gif(players, selected_user_id):
-    """Создаёт GIF колеса с именами; выбранное имя останавливается у указателя сверху."""
-    size = 560
-    center = size // 2
-    radius = 205
-    frames = []
-    names = [p["full_name"][:20] for p in players]
-    if not names:
-        names = ["Участник"]
-    selected_index = next((i for i, p in enumerate(players)
-                           if p["user_id"] == selected_user_id), 0)
-    try:
-        font = ImageFont.truetype("DejaVuSans.ttf", 15)
-        small_font = ImageFont.truetype("DejaVuSans.ttf", 13)
-    except OSError:
-        font = ImageFont.load_default()
-        small_font = font
-
-    # Плавное замедление: много оборотов в начале и точная остановка на выбранном игроке.
-    final_rotation = (2 * 3.141592653589793 * selected_index / len(names))
-    frame_count = 36
-    for frame_no in range(frame_count):
-        progress = frame_no / (frame_count - 1)
-        eased = 1 - (1 - progress) ** 3
-        rotation = -eased * (2 * 3.141592653589793 * 5) - final_rotation * eased
-        image = Image.new("RGB", (size, size), "#151b2b")
-        draw = ImageDraw.Draw(image)
-        draw.ellipse((center-radius, center-radius, center+radius, center+radius),
-                     fill="#253653", outline="#f5c451", width=7)
-        count = len(names)
-        for i, name in enumerate(names):
-            angle = -3.141592653589793 / 2 + 2 * 3.141592653589793 * i / count + rotation
-            x = center + int((radius - 62) * __import__("math").cos(angle))
-            y = center + int((radius - 62) * __import__("math").sin(angle))
-            box = draw.textbbox((0, 0), name, font=small_font)
-            tw, th = box[2] - box[0], box[3] - box[1]
-            draw.rounded_rectangle((x-tw//2-7, y-th//2-6, x+tw//2+7, y+th//2+6),
-                                   radius=8, fill="#344b70", outline="#91a9cc", width=1)
-            draw.text((x-tw//2, y-th//2), name, font=small_font, fill="white")
-        draw.ellipse((center-53, center-53, center+53, center+53),
-                     fill="#f5c451", outline="white", width=4)
-        label = "РУЛЕТКА"
-        box = draw.textbbox((0, 0), label, font=font)
-        draw.text((center-(box[2]-box[0])/2, center-(box[3]-box[1])/2),
-                  label, font=font, fill="#172033")
-        # Указатель на выбранного участника
-        draw.polygon([(center, 8), (center-18, 42), (center+18, 42)], fill="#ff5b5b")
-        frames.append(image)
-
-    output = BytesIO()
-    frames[0].save(output, format="GIF", save_all=True, append_images=frames[1:],
-                   duration=75, loop=1, optimize=True)
-    output.seek(0)
-    return output.getvalue()
-
-
 
 
 def bingo_active(conn, chat_id):
