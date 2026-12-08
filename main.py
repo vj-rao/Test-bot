@@ -669,6 +669,9 @@ async def callback_router(callback: CallbackQuery, bot: Bot):
             cur = conn.execute("DELETE FROM game_players WHERE game_id=? AND user_id=?",
                                (game_id, callback.from_user.id))
             removed = cur.rowcount > 0
+            if removed:
+                conn.execute("DELETE FROM game_winner_preset WHERE game_id=? AND user_id=?",
+                             (game_id, callback.from_user.id))
         await callback.answer("Вы отказались от участия." if removed else "Вы не зарегистрированы.")
         await refresh_game_message(bot, callback.message, game_id)
         return
