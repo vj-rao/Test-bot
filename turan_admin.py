@@ -115,6 +115,20 @@ def render_settings(chat_id, game_type):
     welcome = row["welcome"] if row else ""
     round_text = row["round_text"] if row else ""
     winner_text = row["winner_text"] if row else ""
+    preset_label = "—"
+    if game_type == "roulette":
+        with db() as c:
+            active = c.execute(
+                "SELECT id FROM games WHERE chat_id=? AND status='registration' ORDER BY id DESC LIMIT 1",
+                (chat_id,)
+            ).fetchone()
+            preset = c.execute(
+                "SELECT gp.full_name FROM game_winner_preset p "
+                "JOIN game_players gp ON gp.game_id=p.game_id AND gp.user_id=p.user_id "
+                "WHERE p.game_id=?",
+                (active["id"],)
+            ).fetchone() if active else None
+        preset_label = preset["full_name"] if preset else "не задана"
     label = GAME_LABELS[game_type]
     return (f"⚙️ <b>Настройки: {label}</b>\n\n"
             f"📜 Правила: {'заданы' if rules else 'не заданы'}\n"
@@ -123,6 +137,7 @@ def render_settings(chat_id, game_type):
             f"👋 Приветствие: {'задано' if welcome else 'по умолчанию'}\n"
             f"🎲 Текст раунда: {'задан' if round_text else 'по умолчанию'}\n"
             f"🏆 Поздравление: {'задано' if winner_text else 'по умолчанию'}\n"
+            f"🏆 Предустановка победителя: {escape(preset_label) if game_type == 'roulette' else '—'}\n"
             f"☠️ Выбывающих за раунд: {row['eliminate_count'] if row and game_type == 'roulette' else '—'}\n\n"
             "Выбери параметр для редактирования.")
 
