@@ -238,7 +238,9 @@ async def finish_game(bot: Bot, chat_id: int, game_id: int, winner):
                  0 if player["alive"] else 1),
             )
         conn.execute("UPDATE games SET status='finished', finished_at=? WHERE id=?", (now_iso(), game_id))
-    await bot.send_message(chat_id, f"🏆 <b>Игра #{game_id} завершена!</b>\nПобедитель: {display_name(winner)}")
+    winner_text = get_custom_text(chat_id, "roulette", "winner_text")
+    suffix = f"\n{escape(winner_text)}" if winner_text else ""
+    await bot.send_message(chat_id, f"🏆 <b>Игра #{game_id} завершена!</b>\nПобедитель: {display_name(winner)}{suffix}")
 
 async def on_start(message: Message, bot: Bot):
     payload = (message.text or "").partition(" ")[2].strip()
@@ -453,6 +455,12 @@ async def cmd_bingo(message: Message, bot: Bot):
         gid=cur.lastrowid
         game=conn.execute("SELECT * FROM bingo_games WHERE id=?",(gid,)).fetchone()
         text=bingo_status(conn,game)
+    public_text = get_public_blurb(message.chat.id, "bingo")
+    welcome = get_custom_text(message.chat.id, "bingo", "welcome")
+    if public_text:
+        text += "\n\n" + public_text
+    if welcome:
+        text += "\n\n" + escape(welcome)
     m=await message.answer(text,reply_markup=bingo_keyboard(gid,"registration"))
     with db_connect() as conn: conn.execute("UPDATE bingo_games SET registration_message_id=? WHERE id=?",(m.message_id,gid))
 
@@ -533,7 +541,9 @@ async def cmd_bingo_claim(message: Message):
     nums=list(map(int,player["numbers"].split(",")))
     if all(n in drawn for n in nums):
         with db_connect() as conn: conn.execute("UPDATE bingo_games SET status='finished' WHERE id=?",(game["id"],))
-        await message.reply(f"🏆 <b>BINGO!</b> Победитель: {escape(message.from_user.full_name)}\\nКомбинация: {nums}")
+        winner_text = get_custom_text(message.chat.id, "bingo", "winner_text")
+        suffix = f"\\n{escape(winner_text)}" if winner_text else ""
+        await message.reply(f"🏆 <b>BINGO!</b> Победитель: {escape(message.from_user.full_name)}\\nКомбинация: {nums}{suffix}")
     else:
         await message.reply("Пока не подтверждается — не все ваши числа выпали.")
 
@@ -609,7 +619,8 @@ async def callback_router(callback: CallbackQuery, bot: Bot):
                 order=len(used)+1
                 conn.execute("INSERT INTO bingo_draws(game_id,number,draw_order) VALUES(?,?,?)",(game_id,number,order))
                 players=conn.execute("SELECT * FROM bingo_players WHERE game_id=?",(game_id,)).fetchall()
-            await callback.message.answer(f"🎲 Выпало число: <b>{number}</b> ({order}/100)")
+            round_text = get_custom_text(bg["chat_id"], "bingo", "round_text")
+            await callback.message.answer(f"🎲 Выпало число: <b>{number}</b> ({order}/100)" + (f"\n{escape(round_text)}" if round_text else ""))
             await callback.answer("Число выпущено."); return
         if action=="bgc":
             with db_connect() as conn: conn.execute("UPDATE bingo_games SET status='cancelled' WHERE id=?",(game_id,))
@@ -735,6 +746,9 @@ async def callback_router(callback: CallbackQuery, bot: Bot):
             except Exception as exc:
                 log.exception("Не удалось отправить анимацию колеса: %s", exc)
                 await callback.message.answer(f"🎯 Выбывает: {display_name(loser)}")
+            joke = take_game_joke(chat_id, game_id, "roulette")
+            if joke:
+                await callback.message.answer(f"💬 {escape(joke)}")
             remaining_for_wheel = [p for p in remaining_for_wheel
                                    if p["user_id"] != loser["user_id"]]
 
