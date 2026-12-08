@@ -236,7 +236,7 @@ async def panel_callback(cb: CallbackQuery, bot):
             rows.append([InlineKeyboardButton(text=label[:64], callback_data=f"ta:winner_set:{game['id']}:{player['user_id']}")])
         rows.append([InlineKeyboardButton(text="⬅️ Назад", callback_data="ta:game:roulette")])
         await cb.message.edit_text(
-            f"🏆 <b>Предустановка победителя рулетки #{game['id']}</b>\\n"
+            f"🏆 <b>Предустановка победителя рулетки #{game['id']}</b>\n"
             "Выберите участника. Он останется в игре до финала и станет победителем.",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=rows)
         )
