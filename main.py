@@ -13,6 +13,10 @@ from aiogram.enums import ParseMode
 from aiogram.filters import Command, CommandStart
 from PIL import Image, ImageDraw, ImageFont
 from emoji_games import router as emoji_router, init_emoji_db
+from turan_admin import (
+    router as admin_router, init_admin_db, handle_start_payload,
+    get_public_blurb, get_custom_text, take_game_joke, get_eliminate_count,
+)
 
 from aiogram.types import (
     BotCommand,
@@ -208,6 +212,12 @@ async def start_game(bot: Bot, message: Message, game_id: int):
         conn.execute("UPDATE games SET status='playing' WHERE id=?", (game_id,))
         game = conn.execute("SELECT * FROM games WHERE id=?", (game_id,)).fetchone()
         text = game_text(conn, game)
+    public_text = get_public_blurb(game["chat_id"], "roulette")
+    welcome = get_custom_text(game["chat_id"], "roulette", "welcome")
+    if public_text:
+        text += "\n\n" + public_text
+    if welcome:
+        text += "\n\n" + escape(welcome)
     await message.answer("🚦 <b>Игра началась!</b>\n\n" + text,
                          reply_markup=game_keyboard(game_id, "playing"))
 
@@ -230,10 +240,14 @@ async def finish_game(bot: Bot, chat_id: int, game_id: int, winner):
         conn.execute("UPDATE games SET status='finished', finished_at=? WHERE id=?", (now_iso(), game_id))
     await bot.send_message(chat_id, f"🏆 <b>Игра #{game_id} завершена!</b>\nПобедитель: {display_name(winner)}")
 
-async def on_start(message: Message):
+async def on_start(message: Message, bot: Bot):
+    payload = (message.text or "").partition(" ")[2].strip()
+    if payload and await handle_start_payload(message, bot, payload):
+        return
     await message.answer(
         "Привет! Я бот «Рулетка на выбывание».\n"
-        "Команды: /roulette, /bingo, /emoji, /check, /re, /stats, /leaders, /history, /cancelroulette, /help"
+        "Для администрирования группы используйте /panel в группе.\n"
+        "Команды: /roulette, /bingo, /emoji, /check, /re, /stats, /leaders, /history, /cancelroulette, /panel, /help"
     )
 
 
@@ -262,7 +276,7 @@ async def cmd_roulette(message: Message, bot: Bot):
             return
         cur = conn.execute(
             "INSERT INTO games(chat_id,status,eliminate_count,created_at) VALUES(?,?,?,?)",
-            (message.chat.id, "registration", 1, now_iso()),
+            (message.chat.id, "registration", get_eliminate_count(message.chat.id), now_iso()),
         )
         game_id = cur.lastrowid
         game = conn.execute("SELECT * FROM games WHERE id=?", (game_id,)).fetchone()
@@ -524,6 +538,8 @@ async def cmd_bingo_claim(message: Message):
         await message.reply("Пока не подтверждается — не все ваши числа выпали.")
 
 async def any_message_handler(message: Message, bot: Bot):
+    if message.chat.type == "private":
+        return
     if not message.from_user or not message.text or message.text.startswith("/") or message.text.lower().startswith("bingo"): return
     with db_connect() as conn:
         game=active_game(conn,message.chat.id)
@@ -762,8 +778,10 @@ async def main():
         raise RuntimeError("Не задан BOT_TOKEN. Укажите токен через переменную окружения.")
     init_db()
     init_emoji_db()
+    init_admin_db()
     bot = Bot(BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
     dp = Dispatcher()
+    dp.include_router(admin_router)
     dp.include_router(emoji_router)
 
     dp.message.register(on_start, CommandStart())
