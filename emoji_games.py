@@ -107,6 +107,17 @@ def name(p):
     return esc(p['full_name']) + (f" (@{esc(p['username'])})" if p['username'] else "")
 
 
+def generate_auto_outcomes(kind, rolls):
+    """Generate one round of automatic outcomes for coin and racing games."""
+    if not isinstance(rolls, int) or rolls < 1:
+        raise ValueError("rolls must be a positive integer")
+    if kind == "coin":
+        return [random.randint(0, 1) for _ in range(rolls)]
+    if kind == "race":
+        return [random.randint(1, 6) for _ in range(rolls)]
+    raise ValueError(f"Unsupported automatic game: {kind}")
+
+
 def kb(g):
     gid, status = g['id'], g['status']
     if status == 'registration':
@@ -527,14 +538,12 @@ async def play_round(message, bot, gid):
 
         if kind in ("coin", "race"):
             for p in ps:
+                outcomes = generate_auto_outcomes(kind, rolls)
+                total = sum(outcomes)
                 if kind == "coin":
-                    outcomes = [random.randint(0, 1) for _ in range(rolls)]
-                    total = sum(outcomes)
                     sequence = " · ".join("Орёл" if value else "Решка" for value in outcomes)
                     detail = f"{sequence}\nОрлов: {total} из {rolls}"
                 else:
-                    outcomes = [random.randint(1, 6) for _ in range(rolls)]
-                    total = sum(outcomes)
                     sequence = " + ".join(map(str, outcomes))
                     detail = f"Продвижение: {sequence} = <b>{total} шагов</b>"
                 totals[p["user_id"]] = total
