@@ -18,6 +18,9 @@ GAMES = {
     "basketball": ("🏀", "Баскетбол", 5),
     "dice": ("🎲", "Кубик", 6),
     "bowling": ("🎳", "Боулинг", 6),
+    "coin": ("🪙", "Монетка", 2),
+    "race": ("🏁", "Гонки", 100),
+    "slots": ("🎰", "Слот-машина", 64),
 }
 ROLL_OPTIONS = (1, 2, 3, 5, 10)
 WAIT_OPTIONS = (1, 2, 3)
@@ -136,7 +139,7 @@ def status_text(c, g):
     icon, title, _ = GAMES[g['game_type']]
     players = player_rows(c, g['id'], g['status'] != 'registration')
     allp = player_rows(c, g['id'])
-    text = f"{icon} <b>TURAN — {title}</b> | Турнир #{g['id']}\n"
+    text = f"{icon} <b>Game Center — {title}</b> | Турнир #{g['id']}\n"
     text += f"Формат: {'парный' if g['mode']=='pairs' else 'личный'} | Бросков за тур: {g['rolls']}\n"
     text += f"Время на бросок: {g['wait_minutes']} мин. | Тур: {g['round_no']} | Участников: {len(players) if g['status']!='registration' else len(allp)}\n\n"
     for p in players:
@@ -165,7 +168,7 @@ async def create_emoji_game(message: Message, bot):
             await message.answer(f"В этой группе уже есть активный турнир #{old['id']}.")
             return
         rows = [[InlineKeyboardButton(text=f"{v[0]} {v[1]}", callback_data=f"eg:new:{k}")] for k, v in GAMES.items()]
-    await message.answer("🎮 <b>TURAN — выберите игру</b>", reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+    await message.answer("🎮 <b>Game Center — выберите игру</b>", reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
 
 
 @router.message(F.dice)
