@@ -18,8 +18,6 @@ GAME_LABELS = {
     "basketball": "🏀 Баскетбол",
     "dice": "🎲 Кубик",
     "bowling": "🎳 Боулинг",
-    "coin": "🪙 Монетка",
-    "race": "🏁 Гонки",
     "slots": "🎰 Слот-машина",
 }
 SETTING_LABELS = {
