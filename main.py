@@ -11,9 +11,9 @@ from aiogram import Bot, Dispatcher, F
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.filters import Command, CommandStart
-from turan_wheel import make_wheel_gif
+from game_wheel import make_wheel_gif
 from emoji_games import router as emoji_router, init_emoji_db, GAMES as EMOJI_GAMES
-from turan_admin import (
+from game_admin import (
     router as admin_router, init_admin_db, handle_start_payload,
     get_public_blurb, get_custom_text, take_game_joke, get_eliminate_count,
 )
@@ -248,7 +248,7 @@ async def on_start(message: Message, bot: Bot):
     if payload and await handle_start_payload(message, bot, payload):
         return
     await message.answer(
-        "Привет! Я бот «Рулетка на выбывание».\n"
+        "Привет! Я игровой бот Game Center.\n"
         "Для администрирования группы используйте /panel в группе.\n"
         "Для создания игры используйте /game.\nКоманды: /game, /check, /re, /stats, /leaders, /history, /cancelgame, /panel, /help"
     )
@@ -257,7 +257,7 @@ async def on_start(message: Message, bot: Bot):
 async def cmd_help(message: Message):
     await message.answer(
         "<b>Команды бота</b>\n"
-        "/game — создать игру: рулетка, бинго или игра с эмодзи (администратор)\n"
+        "/game — создать рулетку, Бинго или турнир с эмодзи: дартс, футбол, баскетбол, кубик, боулинг, монетка, гонки, слот-машина (администратор)\n"
         "/stats — ваша статистика в этой группе\n"
         "/leaders — таблица лидеров\n"
         "/history — последние завершённые игры\n"
