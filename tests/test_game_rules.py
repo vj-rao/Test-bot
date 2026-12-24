@@ -6,7 +6,7 @@ from game_admin import GAME_LABELS
 
 class AutomaticGameRulesTests(unittest.TestCase):
     def test_automatic_games_are_available_in_admin_settings(self):
-        for key in ("slots",)
+        for key in ("slots",):
             self.assertIn(key, GAMES)
             self.assertIn(key, GAME_LABELS)
 
