@@ -262,8 +262,8 @@ async def cmd_help(message: Message):
         "/leaders — таблица лидеров\n"
         "/history — последние завершённые игры\n"
         "/cancelgame — отменить текущую игру (администратор)\n"
-        "/panel — открыть личную панель управления TURAN (администратор)\n\n"
-        "Настройки игр, включая добавление, просмотр и удаление шуток, доступны только в личной панели администратора TURAN.\nПроверка и замена чисел Бинго: /check и /re."
+        "/panel — открыть личную панель управления Game Control (администратор)\n\n"
+        "Настройки игр, включая добавление, просмотр и удаление шуток, доступны только в личной панели администратора Game Control.\nПроверка и замена чисел Бинго: /check и /re."
     )
 
 
@@ -279,7 +279,7 @@ async def cmd_game(message: Message, bot: Bot):
         [InlineKeyboardButton(text="🎱 Бинго", callback_data="newgame:bingo")],
         [InlineKeyboardButton(text="🎮 Игра с эмодзи", callback_data="newgame:emoji")],
     ])
-    await message.answer("🎮 <b>TURAN — создание игры</b>\nВыберите режим:", reply_markup=keyboard)
+    await message.answer("🎮 <b>Game Center — создание игры</b>\nВыберите режим:", reply_markup=keyboard)
 
 
 async def create_game_callback(callback: CallbackQuery, bot: Bot):
@@ -298,7 +298,7 @@ async def create_game_callback(callback: CallbackQuery, bot: Bot):
             for key, v in EMOJI_GAMES.items()
         ]
         await callback.message.answer(
-            "🎮 <b>TURAN — выберите игру с эмодзи</b>",
+            "🎮 <b>Game Center — выберите игру с эмодзи</b>",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
         )
         await callback.answer("Выберите режим.")
@@ -867,7 +867,7 @@ async def main():
     dp.callback_query.register(callback_router, F.data.startswith(("rj:", "ru:", "rs:", "re:", "rm:", "rb:", "rr:", "rc:", "bgj:", "bgs:", "bgn:", "bgc:")))
     
     await bot.set_my_commands([
-        BotCommand(command="game", description="Создать игру TURAN (администратор)"),
+        BotCommand(command="game", description="Создать игру Game Center (администратор)"),
         BotCommand(command="check", description="Проверить числа Бинго"),
         BotCommand(command="grant", description="Выдать 6 чисел игроку (администратор)"),
         BotCommand(command="re", description="Заменить числа Бинго"),
@@ -876,7 +876,7 @@ async def main():
         BotCommand(command="leaders", description="Таблица лидеров"),
         BotCommand(command="history", description="Последние игры"),
         BotCommand(command="cancelgame", description="Отменить игру (администратор)"),
-        BotCommand(command="panel", description="Личная панель TURAN"),
+        BotCommand(command="panel", description="Панель Game Control"),
         BotCommand(command="help", description="Помощь"),
     ])
 
