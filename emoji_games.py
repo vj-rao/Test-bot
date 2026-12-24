@@ -1,4 +1,4 @@
-"""TURAN Emoji Games: Telegram-native manual Dice tournaments for aiogram 3."""
+"""Game Center emoji and Telegram Dice tournaments for aiogram 3."""
 import os
 import random
 import sqlite3
@@ -8,10 +8,10 @@ from datetime import datetime, timezone
 from aiogram import Router, F
 from aiogram.filters import Command
 from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
-from turan_admin import get_public_blurb, get_custom_text, take_game_joke
+from game_admin import get_public_blurb, get_custom_text, take_game_joke
 
 DB_PATH = os.getenv("DB_PATH", "roulette.sqlite3")
-router = Router(name="turan_emoji_games")
+router = Router(name="game_center_emoji_games")
 GAMES = {
     "darts": ("🎯", "Дартс", 6),
     "football": ("⚽", "Футбол", 5),
@@ -509,31 +509,67 @@ async def play_round(message, bot, gid):
 
         icon, title, _ = GAMES[kind]
         round_text = get_custom_text(g['chat_id'], kind, "round_text")
+        if kind == "coin":
+            attempt_description = f"Подбрасываний монеты за тур: {rolls}."
+        elif kind == "race":
+            attempt_description = f"Этапов гонки за тур: {rolls}."
+        else:
+            attempt_description = (
+                f"Каждому участнику: {rolls} ручных броск(а).\n"
+                f"На каждый бросок даётся {wait_seconds // 60} мин."
+            )
         await message.answer(
             f"{icon} <b>{title}: тур {round_no}</b>\n"
-            f"Каждому участнику: {rolls} ручных броск(а).\n"
-            f"На каждый бросок даётся {wait_seconds // 60} мин."
+            + attempt_description
             + (f"\n{esc(round_text)}" if round_text else "")
         )
         totals = {}
 
         if kind in ("coin", "race"):
             for p in ps:
-                value = random.randint(0, 1) if kind == "coin" else random.randint(1, 100)
-                totals[p["user_id"]] = value
+                if kind == "coin":
+                    outcomes = [random.randint(0, 1) for _ in range(rolls)]
+                    total = sum(outcomes)
+                    sequence = " · ".join("Орёл" if value else "Решка" for value in outcomes)
+                    detail = f"{sequence}\nОрлов: {total} из {rolls}"
+                else:
+                    outcomes = [random.randint(1, 6) for _ in range(rolls)]
+                    total = sum(outcomes)
+                    sequence = " + ".join(map(str, outcomes))
+                    detail = f"Продвижение: {sequence} = <b>{total} шагов</b>"
+                totals[p["user_id"]] = total
                 with db() as c:
-                    c.execute("INSERT OR REPLACE INTO emoji_results VALUES(?,?,?,?,?)",
-                              (gid, round_no, p["user_id"], value, str(value)))
-                    c.execute("UPDATE emoji_players SET total_score=total_score+? WHERE game_id=? AND user_id=?",
-                              (value, gid, p["user_id"]))
-                label = ("Орёл" if value else "Решка") if kind == "coin" else f"Финишный результат: {value}"
-                await message.answer(f"{icon} {name(p)} — {label} ({value})")
+                    c.execute(
+                        "INSERT OR REPLACE INTO emoji_results VALUES(?,?,?,?,?)",
+                        (gid, round_no, p["user_id"], total, ",".join(map(str, outcomes)))
+                    )
+                    c.execute(
+                        "UPDATE emoji_players SET total_score=total_score+? WHERE game_id=? AND user_id=?",
+                        (total, gid, p["user_id"])
+                    )
+                await message.answer(f"{icon} {name(p)} — {detail}")
+            if mode == "pairs":
+                lines = ["<b>Парные результаты:</b>"]
+                for pair in pairs:
+                    a = next((x for x in ps if x["user_id"] == pair["user1"]), None)
+                    b = next((x for x in ps if x["user_id"] == pair["user2"]), None) if pair["user2"] else None
+                    if a and b:
+                        sa, sb = totals.get(a["user_id"], 0), totals.get(b["user_id"], 0)
+                        lines.append(
+                            f"Пара {pair['pair_no']}: {name(a)} — {sa} + {sb} — {name(b)}"
+                            f" | сумма пары: <b>{sa + sb}</b>"
+                        )
+                    elif a:
+                        lines.append(
+                            f"Пара {pair['pair_no']}: {name(a)} получает автоматический проход (нечётное число игроков)."
+                        )
+                await message.answer("\n".join(lines))
             with db() as c:
                 c.execute("UPDATE emoji_games SET status='review' WHERE id=? AND status='playing'", (gid,))
                 g = c.execute("SELECT * FROM emoji_games WHERE id=?", (gid,)).fetchone()
                 txt = status_text(c, g)
             await message.answer(txt, reply_markup=kb(g))
-            joke = take_game_joke(g['chat_id'], gid, kind)
+            joke = take_game_joke(g["chat_id"], gid, kind)
             if joke:
                 await message.answer(f"💬 {esc(joke)}")
             return
