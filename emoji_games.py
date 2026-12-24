@@ -18,8 +18,6 @@ GAMES = {
     "basketball": ("🏀", "Баскетбол", 5),
     "dice": ("🎲", "Кубик", 6),
     "bowling": ("🎳", "Боулинг", 6),
-    "coin": ("🪙", "Монетка", 2),
-    "race": ("🏁", "Гонки", 100),
     "slots": ("🎰", "Слот-машина", 64),
 }
 ROLL_OPTIONS = (1, 2, 3, 5, 10)
@@ -105,17 +103,6 @@ def player_rows(c, gid, active_only=False):
 
 def name(p):
     return esc(p['full_name']) + (f" (@{esc(p['username'])})" if p['username'] else "")
-
-
-def generate_auto_outcomes(kind, rolls):
-    """Generate one round of automatic outcomes for coin and racing games."""
-    if not isinstance(rolls, int) or rolls < 1:
-        raise ValueError("rolls must be a positive integer")
-    if kind == "coin":
-        return [random.randint(0, 1) for _ in range(rolls)]
-    if kind == "race":
-        return [random.randint(1, 6) for _ in range(rolls)]
-    raise ValueError(f"Unsupported automatic game: {kind}")
 
 
 def kb(g):
@@ -520,15 +507,10 @@ async def play_round(message, bot, gid):
 
         icon, title, _ = GAMES[kind]
         round_text = get_custom_text(g['chat_id'], kind, "round_text")
-        if kind == "coin":
-            attempt_description = f"Подбрасываний монеты за тур: {rolls}."
-        elif kind == "race":
-            attempt_description = f"Этапов гонки за тур: {rolls}."
-        else:
-            attempt_description = (
-                f"Каждому участнику: {rolls} ручных броск(а).\n"
-                f"На каждый бросок даётся {wait_seconds // 60} мин."
-            )
+        attempt_description = (
+            f"Каждому участнику: {rolls} ручных броск(а).\n"
+            f"На каждый бросок даётся {wait_seconds // 60} мин."
+        )
         await message.answer(
             f"{icon} <b>{title}: тур {round_no}</b>\n"
             + attempt_description
@@ -536,52 +518,6 @@ async def play_round(message, bot, gid):
         )
         totals = {}
 
-        if kind in ("coin", "race"):
-            for p in ps:
-                outcomes = generate_auto_outcomes(kind, rolls)
-                total = sum(outcomes)
-                if kind == "coin":
-                    sequence = " · ".join("Орёл" if value else "Решка" for value in outcomes)
-                    detail = f"{sequence}\nОрлов: {total} из {rolls}"
-                else:
-                    sequence = " + ".join(map(str, outcomes))
-                    detail = f"Продвижение: {sequence} = <b>{total} шагов</b>"
-                totals[p["user_id"]] = total
-                with db() as c:
-                    c.execute(
-                        "INSERT OR REPLACE INTO emoji_results VALUES(?,?,?,?,?)",
-                        (gid, round_no, p["user_id"], total, ",".join(map(str, outcomes)))
-                    )
-                    c.execute(
-                        "UPDATE emoji_players SET total_score=total_score+? WHERE game_id=? AND user_id=?",
-                        (total, gid, p["user_id"])
-                    )
-                await message.answer(f"{icon} {name(p)} — {detail}")
-            if mode == "pairs":
-                lines = ["<b>Парные результаты:</b>"]
-                for pair in pairs:
-                    a = next((x for x in ps if x["user_id"] == pair["user1"]), None)
-                    b = next((x for x in ps if x["user_id"] == pair["user2"]), None) if pair["user2"] else None
-                    if a and b:
-                        sa, sb = totals.get(a["user_id"], 0), totals.get(b["user_id"], 0)
-                        lines.append(
-                            f"Пара {pair['pair_no']}: {name(a)} — {sa} + {sb} — {name(b)}"
-                            f" | сумма пары: <b>{sa + sb}</b>"
-                        )
-                    elif a:
-                        lines.append(
-                            f"Пара {pair['pair_no']}: {name(a)} получает автоматический проход (нечётное число игроков)."
-                        )
-                await message.answer("\n".join(lines))
-            with db() as c:
-                c.execute("UPDATE emoji_games SET status='review' WHERE id=? AND status='playing'", (gid,))
-                g = c.execute("SELECT * FROM emoji_games WHERE id=?", (gid,)).fetchone()
-                txt = status_text(c, g)
-            await message.answer(txt, reply_markup=kb(g))
-            joke = take_game_joke(g["chat_id"], gid, kind)
-            if joke:
-                await message.answer(f"💬 {esc(joke)}")
-            return
 
         for p in ps:
             # A timed-out participant loses this round only (zero score) and stays active.
