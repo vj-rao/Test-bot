@@ -517,6 +517,27 @@ async def play_round(message, bot, gid):
         )
         totals = {}
 
+        if kind in ("coin", "race"):
+            for p in ps:
+                value = random.randint(0, 1) if kind == "coin" else random.randint(1, 100)
+                totals[p["user_id"]] = value
+                with db() as c:
+                    c.execute("INSERT OR REPLACE INTO emoji_results VALUES(?,?,?,?,?)",
+                              (gid, round_no, p["user_id"], value, str(value)))
+                    c.execute("UPDATE emoji_players SET total_score=total_score+? WHERE game_id=? AND user_id=?",
+                              (value, gid, p["user_id"]))
+                label = ("Орёл" if value else "Решка") if kind == "coin" else f"Финишный результат: {value}"
+                await message.answer(f"{icon} {name(p)} — {label} ({value})")
+            with db() as c:
+                c.execute("UPDATE emoji_games SET status='review' WHERE id=? AND status='playing'", (gid,))
+                g = c.execute("SELECT * FROM emoji_games WHERE id=?", (gid,)).fetchone()
+                txt = status_text(c, g)
+            await message.answer(txt, reply_markup=kb(g))
+            joke = take_game_joke(g['chat_id'], gid, kind)
+            if joke:
+                await message.answer(f"💬 {esc(joke)}")
+            return
+
         for p in ps:
             # A timed-out participant loses this round only (zero score) and stays active.
             scores = []
