@@ -156,7 +156,7 @@ async def panel_command(message: Message, bot):
         session = get_session(message.from_user.id) if message.from_user else None
         if session and await verify_admin(bot, session["chat_id"], message.from_user.id):
             set_session(message.from_user.id, session["chat_id"])
-            await message.answer("🏛 <b>TURAN CONTROL</b>\nВыберите игру:", reply_markup=home_kb(session["chat_id"]))
+            await message.answer("🏛 <b>GAME CONTROL</b>\nВыберите игру:", reply_markup=home_kb(session["chat_id"]))
         else:
             await message.answer("Откройте панель из группы командой /panel, чтобы подтвердить права администратора.")
         return
@@ -165,7 +165,7 @@ async def panel_command(message: Message, bot):
         return
     me = await bot.get_me()
     link = f"https://t.me/{me.username}?start=turan_{message.chat.id}"
-    kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🔐 Открыть личную панель TURAN", url=link)]])
+    kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🔐 Открыть Game Control", url=link)]])
     await message.answer("Управление играми и настройками доступно в личном чате с ботом.", reply_markup=kb)
 
 
@@ -183,7 +183,7 @@ async def handle_start_payload(message: Message, bot, payload: str):
     set_session(message.from_user.id, chat_id)
     chat = await bot.get_chat(chat_id)
     title = escape(chat.title or "группа")
-    await message.answer(f"🏛 <b>TURAN CONTROL</b>\nГруппа: <b>{title}</b>\n\nВыберите игру:", reply_markup=home_kb(chat_id))
+    await message.answer(f"🏛 <b>GAME CONTROL</b>\nГруппа: <b>{title}</b>\n\nВыберите игру:", reply_markup=home_kb(chat_id))
     return True
 
 
@@ -200,7 +200,7 @@ async def panel_callback(cb: CallbackQuery, bot):
     action = parts[1]
     if action == "home":
         set_session(cb.from_user.id, session["chat_id"])
-        await cb.message.edit_text("🏛 <b>TURAN CONTROL</b>\nВыберите игру:", reply_markup=home_kb(session["chat_id"]))
+        await cb.message.edit_text("🏛 <b>GAME CONTROL</b>\nВыберите игру:", reply_markup=home_kb(session["chat_id"]))
         await cb.answer()
         return
     if action == "game":
